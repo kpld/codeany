@@ -88,7 +88,11 @@ jobs:
           git -C "$imc_dir" fetch --depth 1 origin "$IMC_REV"
           git -C "$imc_dir" checkout --detach "$IMC_REV"
           (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc" ./cmd/imc)
-          "$RUNNER_TEMP/imc" version
+          if [[ -z "${{ matrix.target }}" ]]; then
+            "$RUNNER_TEMP/imc" version
+          else
+            file "$RUNNER_TEMP/imc"
+          fi
       - name: Build and bundle CodeAny.app (ad-hoc signed)
         if: steps.filter.outputs.run == 'true'
         env:
