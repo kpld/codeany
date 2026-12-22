@@ -1989,7 +1989,8 @@ impl Workspace {
         let active = window.is_window_active();
         let supported = window.window_controls();
         let windows = cfg!(target_os = "windows");
-        let button = |id: &'static str, color: u32, area: WindowControlArea| {
+        let button = |id: &'static str, color: u32, glyph: &'static str, tip: &'static str, area: WindowControlArea| {
+            let tip: SharedString = t(tip).into();
             div()
                 .id(id)
                 .size(px(12.))
@@ -1997,7 +1998,21 @@ impl Workspace {
                 .rounded_full()
                 .cursor_pointer()
                 .bg(if active { rgb(color).into() } else { theme.border })
-                .hover(|this| this.opacity(0.75))
+                .hover(|this| this.opacity(0.85))
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+                .child(
+                    div()
+                        .text_size(px(9.))
+                        .line_height(px(9.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgba(0x00000099))
+                        .opacity(0.)
+                        .group_hover("window-buttons", |s| s.opacity(1.))
+                        .child(glyph),
+                )
                 // A press here is for the button, not a drag of the window.
                 .occlude()
                 // Windows presses these itself once told which is which.
@@ -2012,6 +2027,7 @@ impl Workspace {
         };
         div()
             .id("window-buttons")
+            .group("window-buttons")
             .absolute()
             .top_0()
             .left_0()
@@ -2038,9 +2054,9 @@ impl Workspace {
                         })
                     }),
             )
-            .child(button("window-close", 0xff5f57, WindowControlArea::Close))
-            .when(supported.minimize, |this| this.child(button("window-minimize", 0xfebc2e, WindowControlArea::Min)))
-            .when(supported.maximize, |this| this.child(button("window-maximize", 0x28c840, WindowControlArea::Max)))
+            .child(button("window-close", 0xff5f57, "×", "Close", WindowControlArea::Close))
+            .when(supported.minimize, |this| this.child(button("window-minimize", 0xfebc2e, "−", "Minimize", WindowControlArea::Min)))
+            .when(supported.maximize, |this| this.child(button("window-maximize", 0x28c840, "+", "Maximize", WindowControlArea::Max)))
     }
 
     /// The main window's way into its editor window.

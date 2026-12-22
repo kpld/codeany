@@ -13,11 +13,17 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+use crate::hub::{PendingPrompt, PromptState};
+
 pub struct Hub {
     shared: Rc<RefCell<Shared>>,
     instance: String,
     revision: u64,
-    async_actions: mpsc::UnboundedSender<Value>,
+    async_actions: mpsc::UnboundedSender<(Option<(u64, String)>, Value)>,
+    /// Optimistic prompts sent by this UI instance before the backend snapshot
+    /// acknowledges them (or reports failure), so unrelated snapshots never
+    /// wipe a brand-new thread back to the blank welcome screen.
+    optimistic_pending: std::collections::HashMap<u64, PendingPrompt>,
     _async_worker: Task<()>,
     _updates: Task<()>,
 }
@@ -161,18 +167,36 @@ impl Hub {
                 let _ = cx.update(sync_service_upgrade_status);
             }
         });
-        let (async_actions, mut async_rx) = mpsc::unbounded::<Value>();
+        let (async_actions, mut async_rx) = mpsc::unbounded::<(Option<(u64, String)>, Value)>();
         let async_worker = cx.spawn(async move |this, cx| {
-            while let Some(payload) = async_rx.next().await {
+            while let Some((optimistic, payload)) = async_rx.next().await {
                 let reply = crate::rt::blocking(move || {
                     crate::device_cli::desktop_call("act", payload)
                 })
                 .await;
                 let ok = this
-                    .update(cx, |_, cx| {
+                    .update(cx, |this, cx| {
                         let result = reply.and_then(|ack| client::record_ack(&ack).map(drop));
                         if let Err(err) = result {
-                            Self::report::<()>(Err(err), cx);
+                            let msg = format!("{err:#}");
+                            if let Some((thread_id, turn_id)) = optimistic {
+                                if let Some(opt) = this.optimistic_pending.get_mut(&thread_id)
+                                    && opt.turn_id == turn_id
+                                {
+                                    opt.state = PromptState::Failed(msg.clone());
+                                }
+                                let mut s = this.shared.borrow_mut();
+                                if let Some(pending) = s
+                                    .pending_prompts
+                                    .get_mut(&thread_id)
+                                    .and_then(|q| q.iter_mut().find(|p| p.turn_id == turn_id))
+                                {
+                                    pending.state = PromptState::Failed(msg.clone());
+                                }
+                                drop(s);
+                                cx.notify();
+                            }
+                            Self::report::<()>(Err(anyhow::anyhow!(msg)), cx);
                         }
                     })
                     .is_ok();
@@ -186,6 +210,7 @@ impl Hub {
             instance: String::new(),
             revision: 0,
             async_actions,
+            optimistic_pending: std::collections::HashMap::new(),
             _async_worker: async_worker,
             _updates: updates,
         };
@@ -269,6 +294,21 @@ impl Hub {
         s.client_group_queued = update.group_queued;
         s.client_cloud_running = update.cloud_running;
         s.pending_prompts = update.pending;
+        // Keep optimistic prompts whose thread still has no backend items or
+        // pending queue entry so an unrelated snapshot never blanks out the UI.
+        self.optimistic_pending.retain(|&tid, opt| {
+            let backend_has_items = s.thread(tid).is_some_and(|t| !t.items.is_empty());
+            let backend_has_pending = s.pending_prompts.get(&tid).is_some_and(|q| !q.is_empty());
+            if backend_has_items || backend_has_pending {
+                false
+            } else {
+                s.pending_prompts
+                    .entry(tid)
+                    .or_default()
+                    .push_back(opt.clone());
+                true
+            }
+        });
         s.notes = update.notes;
         s.unread = update.unread;
         s.unloaded_remote = update
@@ -365,13 +405,49 @@ impl Hub {
     /// Flush any local store edits and run `act` off the UI thread in FIFO order
     /// so sending messages (especially to remote devices) never freezes input.
     fn ask_async(&mut self, act: Action, cx: &mut Context<Self>) -> bool {
+        self.ask_async_tracked(act, None, cx)
+    }
+
+    fn ask_async_tracked(
+        &mut self,
+        act: Action,
+        optimistic: Option<(u64, String)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let result = client::save(&self.shared.borrow().store)
             .and_then(|()| serde_json::to_value(act).map_err(anyhow::Error::from));
-        let Some(payload) = Self::report(result, cx) else {
-            return false;
+        let payload = match result {
+            Ok(payload) => payload,
+            Err(err) => {
+                let msg = format!("{err:#}");
+                if let Some((thread_id, turn_id)) = optimistic
+                    && let Some(pending) = self
+                        .shared
+                        .borrow_mut()
+                        .pending_prompts
+                        .get_mut(&thread_id)
+                        .and_then(|q| q.iter_mut().find(|p| p.turn_id == turn_id))
+                {
+                    pending.state = PromptState::Failed(msg.clone());
+                }
+                Self::report::<()>(Err(anyhow::anyhow!(msg)), cx);
+                cx.notify();
+                return false;
+            }
         };
-        if self.async_actions.unbounded_send(payload).is_err() {
+        if self.async_actions.unbounded_send((optimistic.clone(), payload)).is_err() {
+            if let Some((thread_id, turn_id)) = optimistic
+                && let Some(pending) = self
+                    .shared
+                    .borrow_mut()
+                    .pending_prompts
+                    .get_mut(&thread_id)
+                    .and_then(|q| q.iter_mut().find(|p| p.turn_id == turn_id))
+            {
+                pending.state = PromptState::Failed("CodeAny action queue closed".to_string());
+            }
             Self::report::<()>(Err(anyhow::anyhow!("CodeAny action queue closed")), cx);
+            cx.notify();
             return false;
         }
         true
@@ -510,7 +586,20 @@ impl Hub {
     }
 
     pub fn enqueue(&mut self, id: u64, message: UserMessage, cx: &mut Context<Self>) -> bool {
-        self.ask_async(Action::Enqueue(id, message), cx)
+        // Optimistically show the user's message immediately so a new thread never
+        // flashes back to the blank welcome screen while the backend processes it.
+        let mut optimistic = PendingPrompt::new(message.clone());
+        optimistic.state = PromptState::Sending;
+        let turn_id = optimistic.turn_id.clone();
+        self.optimistic_pending.insert(id, optimistic.clone());
+        self.shared
+            .borrow_mut()
+            .pending_prompts
+            .entry(id)
+            .or_default()
+            .push_back(optimistic);
+        self.ask_async_tracked(Action::Enqueue(id, message), Some((id, turn_id)), cx);
+        true
     }
     pub fn announce(&mut self, event: HubEvent, cx: &mut Context<Self>) {
         self.ask(Action::Announce(event), cx);

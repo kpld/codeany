@@ -503,11 +503,13 @@ impl UsagePanel {
         };
 
         div()
+            .relative()
             .w(px(NAV_WIDTH))
             .flex_none()
             .h_full()
             .px_4()
-            .py_6()
+            .pt(px(34.))
+            .pb_6()
             .flex()
             .flex_col()
             .rounded_tl(inner_radius)
@@ -515,6 +517,16 @@ impl UsagePanel {
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.border)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(12.))
+                    .left(px(14.))
+                    .child(
+                        style::dialog_close_dot("close-usage", t("Close"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
             .child(
                 div()
                     .px_2()
@@ -1820,16 +1832,6 @@ impl Render for UsagePanel {
                             .px(CONTENT_PADDING)
                             .py_6()
                             .child(self.render_content(&enabled, &scoped_agg, cx)),
-                    )
-                    .child(
-                        // Matches Settings' floating top-right close button exactly
-                        div().absolute().top(px(14.)).right(px(14.)).child(
-                            Button::new("close-usage")
-                                .ghost()
-                                .small()
-                                .app_icon(IconName::X)
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        ),
                     ),
             )
     }

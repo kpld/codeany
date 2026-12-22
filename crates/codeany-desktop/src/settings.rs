@@ -213,6 +213,11 @@ struct AgentEditor {
     custom_command: bool,
     original_env: Vec<(String, String)>,
     original_args: Vec<String>,
+    /// Managed custom API provider fields (Codex / Claude Code on this machine).
+    provider_url: Entity<InputState>,
+    provider_model: Entity<InputState>,
+    provider_key: Entity<InputState>,
+    original_provider: (String, String, String),
     editable: bool,
     builtin: bool,
     loading: bool,
@@ -501,11 +506,13 @@ impl Settings {
         let theme = cx.theme().clone();
         let inner_radius = (theme.radius_lg - FRAME_BORDER).max(px(0.));
         div()
+            .relative()
             .w(px(NAV_WIDTH))
             .flex_none()
             .h_full()
             .px_4()
-            .py_6()
+            .pt(px(34.))
+            .pb_6()
             .flex()
             .flex_col()
             .gap_1()
@@ -516,6 +523,16 @@ impl Settings {
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.border)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(12.))
+                    .left(px(14.))
+                    .child(
+                        style::dialog_close_dot("close-settings", t("Close"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
             .child(
                 div()
                     .px_2()
@@ -1263,7 +1280,503 @@ impl Settings {
             .child(div().mt_6().child(Self::heading("Toolbar", cx)))
             .child(sidebar)
             .child(startup)
+            .child(self.render_performance(cx))
             .into_any_element()
+    }
+
+    fn render_performance(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let cfg = agl::config::Config::load().unwrap_or_default();
+
+        let u64_picker = |id: &'static str,
+                          current: u64,
+                          current_text: String,
+                          items: &'static [(u64, &'static str)],
+                          mutate: fn(&mut agl::config::Config, u64),
+                          cx: &mut Context<Self>| {
+            let settings = cx.entity().downgrade();
+            Button::new(id)
+                .w(px(130.))
+                .app_label(current_text)
+                .dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, _| {
+                    for &(val, label) in items {
+                        let se = settings.clone();
+                        menu = menu.item(
+                            style::menu_item(t(label))
+                                .checked(val == current)
+                                .on_click(move |_, _, cx| {
+                                    let mut next = agl::config::Config::load().unwrap_or_default();
+                                    mutate(&mut next, val);
+                                    let _ = next.save();
+                                    se.update(cx, |_, cx| cx.notify()).ok();
+                                }),
+                        );
+                    }
+                    menu
+                })
+        };
+
+        const IDLE_CHOICES: &[(u64, &str)] = &[
+            (120, "2 min"),
+            (180, "3 min"),
+            (300, "5 min"),
+            (600, "10 min"),
+            (1800, "30 min"),
+        ];
+        const MAX_LIVE_CHOICES: &[(u64, &str)] = &[
+            (1, "1"),
+            (2, "2"),
+            (3, "3"),
+            (4, "4"),
+            (8, "8"),
+        ];
+        const HISTORY_CHOICES: &[(u64, &str)] = &[
+            (200, "200"),
+            (500, "500"),
+            (1000, "1000"),
+            (2000, "2000"),
+        ];
+        const IMAGE_CHOICES: &[(u64, &str)] = &[
+            (2, "2"),
+            (4, "4"),
+            (8, "8"),
+            (16, "16"),
+        ];
+        const TOOL_OUT_CHOICES: &[(u64, &str)] = &[
+            (4096, "4 KB"),
+            (8192, "8 KB"),
+            (16384, "16 KB"),
+            (32768, "32 KB"),
+        ];
+        const TTL_CHOICES: &[(u64, &str)] = &[
+            (86400, "1 day"),
+            (259200, "3 days"),
+            (604800, "7 days"),
+            (2592000, "30 days"),
+        ];
+        const APPROVAL_CHOICES: &[(u64, &str)] = &[
+            (60, "1 min"),
+            (180, "3 min"),
+            (300, "5 min"),
+            (600, "10 min"),
+            (1800, "30 min"),
+        ];
+        const STALL_CHOICES: &[(u64, &str)] = &[
+            (30, "30 s"),
+            (60, "60 s"),
+            (120, "120 s"),
+            (300, "300 s"),
+        ];
+        const TURN_CHOICES: &[(u64, &str)] = &[
+            (0, "Unlimited"),
+            (300, "5 min"),
+            (900, "15 min"),
+            (1800, "30 min"),
+        ];
+        const THROTTLE_CHOICES: &[(u64, &str)] = &[
+            (0, "Realtime (0 ms)"),
+            (50, "Balanced (50 ms)"),
+            (100, "Power saver (100 ms)"),
+        ];
+        const THUMB_CHOICES: &[(u32, &str)] = &[
+            (480, "480 px"),
+            (720, "720 px"),
+            (0, "Original"),
+        ];
+
+        let pick_label = |val: u64, choices: &'static [(u64, &'static str)], fallback: String| {
+            choices
+                .iter()
+                .find(|(v, _)| *v == val)
+                .map(|(_, l)| t(l).to_string())
+                .unwrap_or(fallback)
+        };
+
+        let idle_ctrl = u64_picker(
+            "perf-idle-timeout",
+            cfg.idle_timeout_secs,
+            pick_label(cfg.idle_timeout_secs, IDLE_CHOICES, format!("{} s", cfg.idle_timeout_secs)),
+            IDLE_CHOICES,
+            |c, v| c.idle_timeout_secs = v,
+            cx,
+        );
+        let live_ctrl = u64_picker(
+            "perf-max-live",
+            cfg.max_live as u64,
+            pick_label(cfg.max_live as u64, MAX_LIVE_CHOICES, cfg.max_live.to_string()),
+            MAX_LIVE_CHOICES,
+            |c, v| c.max_live = v as usize,
+            cx,
+        );
+        let history_ctrl = u64_picker(
+            "perf-history-limit",
+            cfg.history_limit as u64,
+            pick_label(cfg.history_limit as u64, HISTORY_CHOICES, cfg.history_limit.to_string()),
+            HISTORY_CHOICES,
+            |c, v| c.history_limit = v as usize,
+            cx,
+        );
+        let image_ctrl = u64_picker(
+            "perf-image-limit",
+            cfg.history_image_limit as u64,
+            pick_label(cfg.history_image_limit as u64, IMAGE_CHOICES, cfg.history_image_limit.to_string()),
+            IMAGE_CHOICES,
+            |c, v| c.history_image_limit = v as usize,
+            cx,
+        );
+        let tool_ctrl = u64_picker(
+            "perf-tool-output",
+            cfg.tool_output_limit as u64,
+            pick_label(cfg.tool_output_limit as u64, TOOL_OUT_CHOICES, format!("{} B", cfg.tool_output_limit)),
+            TOOL_OUT_CHOICES,
+            |c, v| c.tool_output_limit = v as usize,
+            cx,
+        );
+        let ttl_ctrl = u64_picker(
+            "perf-session-ttl",
+            cfg.session_ttl_secs,
+            pick_label(cfg.session_ttl_secs, TTL_CHOICES, format!("{} s", cfg.session_ttl_secs)),
+            TTL_CHOICES,
+            |c, v| c.session_ttl_secs = v,
+            cx,
+        );
+        let approval_ctrl = u64_picker(
+            "perf-approval-timeout",
+            cfg.approval_timeout_secs,
+            pick_label(cfg.approval_timeout_secs, APPROVAL_CHOICES, format!("{} s", cfg.approval_timeout_secs)),
+            APPROVAL_CHOICES,
+            |c, v| c.approval_timeout_secs = v,
+            cx,
+        );
+        let stall_ctrl = u64_picker(
+            "perf-stall-timeout",
+            cfg.stall_timeout_secs,
+            pick_label(cfg.stall_timeout_secs, STALL_CHOICES, format!("{} s", cfg.stall_timeout_secs)),
+            STALL_CHOICES,
+            |c, v| c.stall_timeout_secs = v,
+            cx,
+        );
+        let turn_ctrl = u64_picker(
+            "perf-turn-timeout",
+            cfg.turn_timeout_secs,
+            pick_label(cfg.turn_timeout_secs, TURN_CHOICES, format!("{} s", cfg.turn_timeout_secs)),
+            TURN_CHOICES,
+            |c, v| c.turn_timeout_secs = v,
+            cx,
+        );
+
+        let typography = style::typography(cx);
+        let throttle_panel = self.agent_panel.clone();
+        let throttle_label = THROTTLE_CHOICES
+            .iter()
+            .find(|(v, _)| *v == typography.stream_throttle_ms)
+            .map(|(_, l)| t(l).to_string())
+            .unwrap_or_else(|| format!("{} ms", typography.stream_throttle_ms));
+        let throttle_ctrl = Button::new("perf-stream-throttle")
+            .w(px(160.))
+            .app_label(throttle_label)
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let selected = style::typography(cx).stream_throttle_ms;
+                for &(ms, label) in THROTTLE_CHOICES {
+                    let panel = throttle_panel.clone();
+                    menu = menu.item(
+                        style::menu_item(t(label))
+                            .checked(ms == selected)
+                            .on_click(move |_, _, cx| {
+                                let mut typography = style::typography(cx);
+                                typography.stream_throttle_ms = ms;
+                                panel.update(cx, |panel, cx| panel.set_typography(typography, cx)).ok();
+                            }),
+                    );
+                }
+                menu
+            });
+
+        let thumb_panel = self.agent_panel.clone();
+        let thumb_label = THUMB_CHOICES
+            .iter()
+            .find(|(v, _)| *v == typography.thumbnail_max_px)
+            .map(|(_, l)| t(l).to_string())
+            .unwrap_or_else(|| format!("{} px", typography.thumbnail_max_px));
+        let thumb_ctrl = Button::new("perf-thumbnail-max")
+            .w(px(130.))
+            .app_label(thumb_label)
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let selected = style::typography(cx).thumbnail_max_px;
+                for &(dim, label) in THUMB_CHOICES {
+                    let panel = thumb_panel.clone();
+                    menu = menu.item(
+                        style::menu_item(t(label))
+                            .checked(dim == selected)
+                            .on_click(move |_, _, cx| {
+                                let mut typography = style::typography(cx);
+                                typography.thumbnail_max_px = dim;
+                                panel.update(cx, |panel, cx| panel.set_typography(typography, cx)).ok();
+                            }),
+                    );
+                }
+                menu
+            });
+
+        let thumbs_dir = crate::threads::images_dir()
+            .map(|d| d.join("thumbs"))
+            .unwrap_or_else(|| std::env::temp_dir().join("codeany-thumbs"));
+        let cache_bytes: u64 = std::fs::read_dir(&thumbs_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+            .sum();
+        let cache_label = if cache_bytes >= 1024 * 1024 {
+            format!("{:.1} MB", cache_bytes as f64 / (1024.0 * 1024.0))
+        } else {
+            format!("{} KB", cache_bytes / 1024)
+        };
+        let clear_cache_dir = thumbs_dir.clone();
+        let settings_clear = cx.entity().downgrade();
+        let clear_cache_btn = Button::new("perf-clear-cache")
+            .outline()
+            .app_label(t("Clear cache"))
+            .on_click(move |_, _, cx| {
+                let _ = std::fs::remove_dir_all(&clear_cache_dir);
+                settings_clear.update(cx, |_, cx| cx.notify()).ok();
+            });
+
+        let defaults = agl::config::Config::default();
+        let is_power_saver = cfg.idle_timeout_secs == 180
+            && cfg.max_live == 2
+            && cfg.history_limit == 500
+            && cfg.history_image_limit == 4
+            && cfg.tool_output_limit == 8192
+            && cfg.session_ttl_secs == 259200
+            && cfg.approval_timeout_secs == 300
+            && cfg.stall_timeout_secs == 60
+            && cfg.turn_timeout_secs == 900
+            && typography.stream_throttle_ms == 100
+            && typography.thumbnail_max_px == 480;
+        let is_balanced = cfg.idle_timeout_secs == defaults.idle_timeout_secs
+            && cfg.max_live == defaults.max_live
+            && cfg.history_limit == defaults.history_limit
+            && cfg.history_image_limit == defaults.history_image_limit
+            && cfg.tool_output_limit == defaults.tool_output_limit
+            && cfg.session_ttl_secs == defaults.session_ttl_secs
+            && cfg.approval_timeout_secs == defaults.approval_timeout_secs
+            && cfg.stall_timeout_secs == defaults.stall_timeout_secs
+            && cfg.turn_timeout_secs == defaults.turn_timeout_secs
+            && typography.stream_throttle_ms == 50
+            && typography.thumbnail_max_px == 720;
+        let is_high_perf = cfg.idle_timeout_secs == 1800
+            && cfg.max_live == 8
+            && cfg.history_limit == 2000
+            && cfg.history_image_limit == 16
+            && cfg.tool_output_limit == 32768
+            && cfg.session_ttl_secs == 2592000
+            && cfg.approval_timeout_secs == 1800
+            && cfg.stall_timeout_secs == 300
+            && cfg.turn_timeout_secs == 0
+            && typography.stream_throttle_ms == 0
+            && typography.thumbnail_max_px == 0;
+        let is_custom = !is_power_saver && !is_balanced && !is_high_perf;
+
+        let low_mem_panel = self.agent_panel.clone();
+        let settings_low = cx.entity().downgrade();
+        let low_mem_btn = Button::new("perf-preset-low-mem")
+            .when(is_power_saver, |b| b.primary())
+            .when(!is_power_saver, |b| b.outline())
+            .small()
+            .app_label(t("Power saver"))
+            .on_click(move |_, _, cx| {
+                let mut next = agl::config::Config::load().unwrap_or_default();
+                next.idle_timeout_secs = 180;
+                next.max_live = 2;
+                next.history_limit = 500;
+                next.history_image_limit = 4;
+                next.tool_output_limit = 8192;
+                next.session_ttl_secs = 259200;
+                next.approval_timeout_secs = 300;
+                next.stall_timeout_secs = 60;
+                next.turn_timeout_secs = 900;
+                let _ = next.save();
+                let mut typo = style::typography(cx);
+                typo.stream_throttle_ms = 100;
+                typo.thumbnail_max_px = 480;
+                low_mem_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
+                settings_low.update(cx, |_, cx| cx.notify()).ok();
+            });
+
+        let reset_panel = self.agent_panel.clone();
+        let settings_reset = cx.entity().downgrade();
+        let reset_btn = Button::new("perf-preset-default")
+            .when(is_balanced, |b| b.primary())
+            .when(!is_balanced, |b| b.outline())
+            .small()
+            .app_label(t("Balanced"))
+            .on_click(move |_, _, cx| {
+                let defaults = agl::config::Config::default();
+                let mut next = agl::config::Config::load().unwrap_or_default();
+                next.idle_timeout_secs = defaults.idle_timeout_secs;
+                next.max_live = defaults.max_live;
+                next.history_limit = defaults.history_limit;
+                next.history_image_limit = defaults.history_image_limit;
+                next.tool_output_limit = defaults.tool_output_limit;
+                next.session_ttl_secs = defaults.session_ttl_secs;
+                next.approval_timeout_secs = defaults.approval_timeout_secs;
+                next.stall_timeout_secs = defaults.stall_timeout_secs;
+                next.turn_timeout_secs = defaults.turn_timeout_secs;
+                let _ = next.save();
+                let mut typo = style::typography(cx);
+                typo.stream_throttle_ms = 50;
+                typo.thumbnail_max_px = 720;
+                reset_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
+                settings_reset.update(cx, |_, cx| cx.notify()).ok();
+            });
+
+        let high_perf_panel = self.agent_panel.clone();
+        let settings_high = cx.entity().downgrade();
+        let high_perf_btn = Button::new("perf-preset-high")
+            .when(is_high_perf, |b| b.primary())
+            .when(!is_high_perf, |b| b.outline())
+            .small()
+            .app_label(t("High performance"))
+            .on_click(move |_, _, cx| {
+                let mut next = agl::config::Config::load().unwrap_or_default();
+                next.idle_timeout_secs = 1800;
+                next.max_live = 8;
+                next.history_limit = 2000;
+                next.history_image_limit = 16;
+                next.tool_output_limit = 32768;
+                next.session_ttl_secs = 2592000;
+                next.approval_timeout_secs = 1800;
+                next.stall_timeout_secs = 300;
+                next.turn_timeout_secs = 0;
+                let _ = next.save();
+                let mut typo = style::typography(cx);
+                typo.stream_throttle_ms = 0;
+                typo.thumbnail_max_px = 0;
+                high_perf_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
+                settings_high.update(cx, |_, cx| cx.notify()).ok();
+            });
+
+        let quit_btn = Button::new("perf-quit-completely")
+            .outline()
+            .app_label(t("Quit CodeAny Completely"))
+            .on_click(|_, _, cx| crate::background::quit_completely(cx));
+
+        let rows = div()
+            .child(
+                div()
+                    .pb_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(low_mem_btn)
+                    .child(reset_btn)
+                    .child(high_perf_btn)
+                    .when(is_custom, |this| {
+                        this.child(
+                            div()
+                                .px_2()
+                                .py(px(2.))
+                                .rounded_full()
+                                .bg(theme.muted)
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(t("Custom")),
+                        )
+                    }),
+            )
+            .child(Self::row(
+                "Stream refresh interval",
+                Some(t("Throttle markdown reparsing during streaming replies. Applies immediately.").into()),
+                throttle_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Chat thumbnail size",
+                Some(t("Max dimension for cached chat image thumbnails. Lower values save GPU memory.").into()),
+                thumb_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Thumbnail cache",
+                Some(tf("Currently using {size}.", &[("size", cache_label)]).into()),
+                clear_cache_btn.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Idle agent timeout",
+                Some(t("Suspend idle agent processes after this long; they resume automatically on the next message.").into()),
+                idle_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Max active agents",
+                Some(t("Maximum concurrent live agent processes kept in memory.").into()),
+                live_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "History events limit",
+                Some(t("Events kept per session for history replay.").into()),
+                history_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "History images limit",
+                Some(t("Full images kept per session history. Lower values save significant RAM.").into()),
+                image_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Tool output limit",
+                Some(t("Maximum output retained per tool call.").into()),
+                tool_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Session retention",
+                Some(t("Forget inactive sessions after this duration.").into()),
+                ttl_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Approval timeout",
+                Some(t("Unanswered permission requests are denied after this long.").into()),
+                approval_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Retry stall timeout",
+                Some(t("Stop a stalled turn if it stays silent this long after an API retry.").into()),
+                stall_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Turn timeout",
+                Some(t("Hard cap on a single agent turn.").into()),
+                turn_ctrl.into_any_element(),
+                cx,
+            ))
+            .child(Self::row(
+                "Quit completely",
+                Some(t("Stop both the window and background service immediately.").into()),
+                quit_btn.into_any_element(),
+                cx,
+            ))
+            .child(
+                div()
+                    .pt_2()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(t("Saved to ~/.codeany/agent/config.json. Restart CodeAny to apply changes.")),
+            );
+
+        div()
+            .child(div().mt_6().child(Self::heading("Performance & memory", cx)))
+            .child(Self::card(rows, cx))
     }
 
     fn render_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1639,6 +2152,33 @@ impl Settings {
             input.set_value(env_text_str, window, cx);
             input
         });
+        let (orig_url, orig_model, orig_key) = if device.is_none() {
+            if crate::agl_bridge::is_codex_agent_kind(agent, None, None) {
+                crate::agl_bridge::codex_custom_provider_config(agent, &env).unwrap_or_default()
+            } else if crate::agl_bridge::is_claude_agent_kind(agent, None, None) {
+                let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone()).unwrap_or_default();
+                (get("ANTHROPIC_BASE_URL"), get("ANTHROPIC_MODEL"), get("ANTHROPIC_AUTH_TOKEN"))
+            } else {
+                Default::default()
+            }
+        } else {
+            Default::default()
+        };
+        let provider_url = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder("https://open.bigmodel.cn/api/v1");
+            input.set_value(orig_url.clone(), window, cx);
+            input
+        });
+        let provider_model = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder("glm-4.7-flash");
+            input.set_value(orig_model.clone(), window, cx);
+            input
+        });
+        let provider_key = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).masked(true).placeholder("API Key");
+            input.set_value(orig_key.clone(), window, cx);
+            input
+        });
         let name_input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
             input.set_value(name.to_string(), window, cx);
@@ -1658,6 +2198,10 @@ impl Settings {
             custom_command,
             original_env: env,
             original_args: args_vec,
+            provider_url,
+            provider_model,
+            provider_key,
+            original_provider: (orig_url, orig_model, orig_key),
             editable,
             builtin,
             loading,
@@ -1718,6 +2262,9 @@ impl Settings {
         let path = cx.new(|cx| InputState::new(window, cx).placeholder("/path/to/agent".to_string()));
         let args = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("--flag\nvalue"));
         let env = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("ANTHROPIC_BASE_URL=https://…\nMY_API_KEY"));
+        let provider_url = cx.new(|cx| InputState::new(window, cx).placeholder("https://open.bigmodel.cn/api/v1"));
+        let provider_model = cx.new(|cx| InputState::new(window, cx).placeholder("glm-4.7-flash"));
+        let provider_key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("API Key"));
         let name = cx.new(|cx| InputState::new(window, cx));
         name.update(cx, |input, cx| input.focus(window, cx));
         self.agent_editor = Some(AgentEditor {
@@ -1734,6 +2281,10 @@ impl Settings {
             custom_command: false,
             original_env: Vec::new(),
             original_args: Vec::new(),
+            provider_url,
+            provider_model,
+            provider_key,
+            original_provider: Default::default(),
             editable: true,
             builtin: false,
             loading: false,
@@ -1766,6 +2317,8 @@ impl Settings {
             (!key.is_empty() && !key.starts_with('#')).then(|| format!("# {key}="))
         }).collect::<Vec<_>>().join("\n");
         editor.env.update(cx, |input, cx| input.set_value(template, window, cx));
+        editor.provider_key.update(cx, |input, cx| input.set_value("", window, cx));
+        editor.original_provider = Default::default();
         if matches!(editor.icon, IconChoice::Keep) {
             if let Some(path) = crate::agent_icons::custom_icon(&source) {
                 editor.icon = IconChoice::Picked(path);
@@ -1827,7 +2380,7 @@ impl Settings {
             .map(|l| l.trim().to_string())
             .filter(|l| !l.is_empty())
             .collect();
-        let env = match parse_env(&editor.env.read(cx).value()) {
+        let mut env = match parse_env(&editor.env.read(cx).value()) {
             Ok(env) => env,
             Err(err) => {
                 editor.error = Some(err);
@@ -1835,6 +2388,49 @@ impl Settings {
                 return;
             }
         };
+        let is_codex_kind = device.is_none()
+            && crate::agl_bridge::is_codex_agent_kind(&id, source.as_deref(), new_protocol);
+        let is_claude_kind = device.is_none()
+            && crate::agl_bridge::is_claude_agent_kind(&id, source.as_deref(), new_protocol);
+        let p_url = editor.provider_url.read(cx).value().trim().to_string();
+        let p_model = editor.provider_model.read(cx).value().trim().to_string();
+        let p_key = editor.provider_key.read(cx).value().trim().to_string();
+        let current_provider = (p_url.clone(), p_model.clone(), p_key.clone());
+        let provider_changed = current_provider != editor.original_provider;
+        if (is_codex_kind || is_claude_kind) && (provider_changed || (!p_url.is_empty() && source.is_some())) {
+            let any_set = !p_url.is_empty() || !p_model.is_empty() || !p_key.is_empty();
+            if any_set {
+                if p_url.is_empty() || p_model.is_empty() || p_key.is_empty() {
+                    editor.error = Some(t("Fill in Base URL, Model, and API Key for the custom provider.").into());
+                    cx.notify();
+                    return;
+                }
+                if is_codex_kind {
+                    if let Err(err) = crate::agl_bridge::apply_codex_custom_provider(&id, &p_url, &p_model, &p_key, &mut env) {
+                        editor.error = Some(format!("{err:#}"));
+                        cx.notify();
+                        return;
+                    }
+                } else {
+                    let set_env = |list: &mut Vec<(String, String)>, k: &str, v: String| {
+                        if let Some((_, existing)) = list.iter_mut().find(|(ek, _)| ek == k) {
+                            *existing = v;
+                        } else {
+                            list.push((k.to_string(), v));
+                        }
+                    };
+                    set_env(&mut env, "ANTHROPIC_BASE_URL", p_url);
+                    set_env(&mut env, "ANTHROPIC_MODEL", p_model);
+                    set_env(&mut env, "ANTHROPIC_AUTH_TOKEN", p_key);
+                }
+            } else if is_codex_kind {
+                crate::agl_bridge::clear_codex_custom_provider(&id, &mut env);
+            } else {
+                env.retain(|(k, _)| {
+                    !matches!(k.as_str(), "ANTHROPIC_BASE_URL" | "ANTHROPIC_MODEL" | "ANTHROPIC_AUTH_TOKEN")
+                });
+            }
+        }
         let icon = std::mem::replace(&mut editor.icon, IconChoice::Keep);
         let icon_result = match &icon {
             IconChoice::Keep => Ok(()),
@@ -1850,7 +2446,7 @@ impl Settings {
         let command_changed = command != editor.original_command;
         let env_changed = env != editor.original_env;
         let args_changed = args != editor.original_args;
-        let launch_changed = created || command_changed || env_changed || name != editor.original_name;
+        let launch_changed = created || command_changed || env_changed || provider_changed || name != editor.original_name;
         if device.is_none() && !launch_changed {
             if let Some(panel) = self.agent_panel.upgrade() {
                 panel.update(cx, |panel, cx| panel.set_agent_args(&id, args, cx));
@@ -2628,7 +3224,14 @@ impl Settings {
             Some(AgentTest::Failed(err)) => Some(err.clone()),
             _ => None,
         };
-        let env_changed = parse_env(&editor.env.read(cx).value()).ok().as_ref() != Some(&editor.original_env);
+        let cur_provider = (
+            editor.provider_url.read(cx).value().trim().to_string(),
+            editor.provider_model.read(cx).value().trim().to_string(),
+            editor.provider_key.read(cx).value().trim().to_string(),
+        );
+        let provider_changed = cur_provider != editor.original_provider;
+        let env_changed = parse_env(&editor.env.read(cx).value()).ok().as_ref() != Some(&editor.original_env)
+            || provider_changed;
         // The test runs what agl has saved.
         let path_changed = editor.loading
             || editor.new_protocol.is_some()
@@ -2775,6 +3378,105 @@ impl Settings {
                 div().flex().items_start()
                     .child(label("Name"))
                     .child(div().flex_1().min_w_0().child(Input::new(&editor.name).text_size(TEXT))),
+            )
+            .when(
+                device.is_none()
+                    && (crate::agl_bridge::is_codex_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)
+                        || crate::agl_bridge::is_claude_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)),
+                |this| {
+                    let is_codex = crate::agl_bridge::is_codex_agent_kind(
+                        agent,
+                        editor.source.as_deref(),
+                        editor.new_protocol,
+                    );
+                    let presets: [(&'static str, &'static str, &'static str); 3] = if is_codex {
+                        [
+                            ("Zhipu GLM", "https://open.bigmodel.cn/api/v1", "glm-4.7-flash"),
+                            ("Xiaomi MiMo", "https://api.xiaomimimo.com/v1", "mimo-v2-flash"),
+                            ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+                        ]
+                    } else {
+                        [
+                            ("Zhipu GLM", "https://open.bigmodel.cn/api/anthropic", "glm-4.7-flash"),
+                            ("Xiaomi MiMo", "https://api.xiaomimimo.com/anthropic", "mimo-v2-flash"),
+                            ("DeepSeek", "https://api.deepseek.com/anthropic", "deepseek-chat"),
+                        ]
+                    };
+                    let settings_entity = cx.entity().downgrade();
+                    let preset_picker = Button::new("agent-provider-preset")
+                        .outline()
+                        .small()
+                        .app_label(t("Fill preset"))
+                        .dropdown_caret(true)
+                        .disabled(!editable)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (pname, purl, pmodel) in presets {
+                                let se = settings_entity.clone();
+                                menu = menu.item(style::menu_item(t(pname)).on_click(move |_, window, cx| {
+                                    se.update(cx, |this, cx| {
+                                        if let Some(editor) = &this.agent_editor {
+                                            editor.provider_url.update(cx, |input, cx| input.set_value(purl, window, cx));
+                                            editor.provider_model.update(cx, |input, cx| input.set_value(pmodel, window, cx));
+                                        }
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }));
+                            }
+                            menu
+                        });
+                    this.child(
+                        div()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.muted.opacity(0.25))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(TEXT)
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(t("Custom provider")),
+                                    )
+                                    .child(preset_picker),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .child(label("Base URL"))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&editor.provider_url).text_size(TEXT).disabled(!editable))),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .child(label("Model"))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&editor.provider_model).text_size(TEXT).disabled(!editable))),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_start()
+                                    .child(label("API Key"))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&editor.provider_key).text_size(TEXT).disabled(!editable))),
+                            )
+                            .child(
+                                div()
+                                    .text_size(TEXT)
+                                    .text_color(theme.muted_foreground)
+                                    .child(t("Optional. Leave empty to use the agent's default account. Saving creates an isolated config automatically.")),
+                            ),
+                    )
+                },
             )
             .child(
                 div()
@@ -3536,15 +4238,6 @@ impl Render for Settings {
                             .px(CONTENT_PADDING)
                             .py_6()
                             .child(content),
-                    )
-                    .child(
-                        div().absolute().top(px(14.)).right(px(14.)).child(
-                            Button::new("close-settings")
-                                .ghost()
-                                .small()
-                                .app_icon(IconName::X)
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        ),
                     ),
             )
     }

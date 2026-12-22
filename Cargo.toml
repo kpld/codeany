@@ -23,22 +23,7 @@ codeany-cli = { path = "crates/codeany-cli" }
 codeany-desktop = { path = "crates/codeany-desktop" }
 
 gpui-kit = { version = "0.8.1", features = [
-    "tree-sitter-rust",
-    "tree-sitter-go",
-    "tree-sitter-python",
-    "tree-sitter-javascript",
-    "tree-sitter-typescript",
-    "tree-sitter-tsx",
-    "tree-sitter-toml",
-    "tree-sitter-yaml",
-    "tree-sitter-markdown",
-    "tree-sitter-bash",
-    "tree-sitter-c",
-    "tree-sitter-cpp",
-    "tree-sitter-css",
-    "tree-sitter-html",
-    "tree-sitter-java",
-    "tree-sitter-diff",
+    "tree-sitter-languages",
 ] }
 gpui-webview = "0.8.0"
 wry = { package = "lb-wry", version = "0.53.3" }
@@ -124,3 +109,6 @@ windows-sys.workspace = true
 
 [profile.dev]
 opt-level = 1
+
+[profile.release]
+strip = true

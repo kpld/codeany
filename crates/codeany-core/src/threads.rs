@@ -2567,6 +2567,14 @@ impl WidthPreset {
     }
 }
 
+fn default_stream_throttle_ms() -> u64 {
+    50
+}
+
+fn default_thumbnail_max_px() -> u32 {
+    720
+}
+
 /// The interface's font and layout widths, as chosen in Settings.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -2575,6 +2583,10 @@ pub struct Typography {
     pub size: u8,
     pub content_width: WidthPreset,
     pub composer_width: WidthPreset,
+    #[serde(default = "default_stream_throttle_ms")]
+    pub stream_throttle_ms: u64,
+    #[serde(default = "default_thumbnail_max_px")]
+    pub thumbnail_max_px: u32,
 }
 
 impl Default for Typography {
@@ -2584,6 +2596,8 @@ impl Default for Typography {
             size: 14,
             content_width: WidthPreset::Default,
             composer_width: WidthPreset::Default,
+            stream_throttle_ms: default_stream_throttle_ms(),
+            thumbnail_max_px: default_thumbnail_max_px(),
         }
     }
 }

@@ -97,10 +97,21 @@ pub fn composer_max(cx: &App) -> Option<Pixels> {
     typography(cx).composer_width.max_px().map(px)
 }
 
+static THUMBNAIL_MAX_PX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(720);
+
 pub fn set_typography(value: Typography, cx: &mut App) {
+    THUMBNAIL_MAX_PX.store(value.thumbnail_max_px, std::sync::atomic::Ordering::Relaxed);
     cx.set_global(AppTypography(value.clone()));
     Theme::update(cx, |theme| apply_typography(&value, theme));
     changed(cx);
+}
+
+pub fn stream_throttle_ms(cx: &App) -> u64 {
+    typography(cx).stream_throttle_ms
+}
+
+pub fn thumbnail_max_px() -> u32 {
+    THUMBNAIL_MAX_PX.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 // ---- A theme per window -----------------------------------------------------
@@ -257,14 +268,44 @@ impl RenderOnce for AppTooltipButton {
     }
 }
 
-/// Once a button with a hover label; hover labels are off app-wide, so this
-/// only keeps the wrapper (and its id) the callers lay out around.
+/// A button with a hover tooltip label.
 pub fn with_tooltip(content: impl IntoElement, label: impl Into<SharedString>) -> impl IntoElement {
     let label = label.into();
+    let tip = label.clone();
     div()
         .id(SharedString::from(format!("button-tooltip:{label}")))
         .flex_none()
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         .child(content)
+}
+
+/// macOS-style red circular close dot for internal dialogs (Settings, Usage, etc.),
+/// showing a dark `×` glyph and tooltip on hover.
+pub fn dialog_close_dot(id: &'static str, tip: impl Into<SharedString>) -> Stateful<Div> {
+    let tip = tip.into();
+    div()
+        .id(id)
+        .group(id)
+        .size(px(12.))
+        .flex_none()
+        .rounded_full()
+        .cursor_pointer()
+        .bg(rgb(0xff5f57))
+        .hover(|this| this.opacity(0.85))
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
+        .child(
+            div()
+                .text_size(px(9.))
+                .line_height(px(9.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(0x4d0000cc))
+                .opacity(0.)
+                .group_hover(id, |s| s.opacity(1.))
+                .child("×"),
+        )
 }
 
 pub fn menu_item(label: impl Into<SharedString>) -> PopupMenuItem {

@@ -4439,6 +4439,9 @@ impl Engine {
     fn member_failed(&mut self, id: u64, turn_id: &str, error: String, cx: &mut Cx<Self>) {
         let (group_id, bot, private, can_plan, prev_seen) = {
             let mut s = self.sm();
+            let Some((group_id, bot)) = s.thread(id).and_then(|t| Some((t.member_of?, t.bot.clone()?))) else {
+                return;
+            };
             let can_plan = s.group_turn_can_plan.remove(&id).unwrap_or(false);
             let prev_seen = s.group_seen_backup.remove(&id);
             if let Some(prompts) = s.pending_prompts.get_mut(&id) {
@@ -4447,9 +4450,6 @@ impl Engine {
                     s.pending_prompts.remove(&id);
                 }
             }
-            let Some((group_id, bot)) = s.thread(id).and_then(|t| Some((t.member_of?, t.bot.clone()?))) else {
-                return;
-            };
             let private = s.thread(group_id).is_some_and(Thread::is_bot_chat);
             (group_id, bot, private, can_plan, prev_seen)
         };

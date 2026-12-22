@@ -1,0 +1,206 @@
+# Unsigned multi-platform builds for the fork (no Apple/Cloudflare secrets needed).
+name: Fork Build (All Platforms)
+
+on:
+  push:
+    branches: [build/all-platforms]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - macos-x86_64
+          - macos-arm64
+          - windows
+          - linux
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-x86_64' || inputs.platform == 'macos-arm64'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+            goarch: amd64
+            input: macos-x86_64
+          - runner: macos-15
+            arch: arm64
+            goarch: arm64
+            input: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check platform filter
+        id: filter
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.platform }}" != "all" && "${{ inputs.platform }}" != "${{ matrix.input }}" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust toolchain (rust-toolchain.toml)
+        if: steps.filter.outputs.run == 'true'
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        if: steps.filter.outputs.run == 'true'
+      - uses: actions/setup-go@v5
+        if: steps.filter.outputs.run == 'true'
+        with:
+          go-version: "1.25.0"
+          cache: false
+      - name: Build imc sidecar
+        if: steps.filter.outputs.run == 'true'
+        env:
+          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          imc_dir="$RUNNER_TEMP/imc-src"
+          rm -rf "$imc_dir"
+          git clone --depth 1 "$IMC_REPO" "$imc_dir"
+          git -C "$imc_dir" fetch --depth 1 origin "$IMC_REV"
+          git -C "$imc_dir" checkout --detach "$IMC_REV"
+          (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc" ./cmd/imc)
+          "$RUNNER_TEMP/imc" version
+      - name: Build and bundle CodeAny.app (ad-hoc signed)
+        if: steps.filter.outputs.run == 'true'
+        env:
+          CODEANY_IMC_BIN: ${{ runner.temp }}/imc
+        run: |
+          set -euo pipefail
+          ./scripts/bundle.sh release target/CodeAny.app
+          /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
+          mkdir -p target/packages
+          ls -lh target/CodeAny.app/Contents/MacOS/
+          hdiutil create -volname "CodeAny" -srcfolder target/CodeAny.app -ov -format UDZO "target/packages/CodeAny_${VERSION}_${{ matrix.arch }}.dmg"
+          ls -lh target/packages/
+      - uses: actions/upload-artifact@v4
+        if: steps.filter.outputs.run == 'true'
+        with:
+          name: codeany-macos-${{ matrix.arch }}
+          path: target/packages/*.dmg
+          if-no-files-found: error
+
+  windows:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.0"
+          cache: false
+      - name: Build imc sidecar
+        shell: pwsh
+        env:
+          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
+        run: |
+          New-Item -ItemType Directory -Force target/release | Out-Null
+          $imcDir = Join-Path $env:RUNNER_TEMP 'imc-src'
+          if (Test-Path $imcDir) { Remove-Item -Recurse -Force $imcDir }
+          git clone --depth 1 $env:IMC_REPO $imcDir
+          git -C $imcDir fetch --depth 1 origin $env:IMC_REV
+          git -C $imcDir checkout --detach $env:IMC_REV
+          $out = Join-Path $env:GITHUB_WORKSPACE 'target/release/imc.exe'
+          Push-Location $imcDir
+          try {
+            $env:CGO_ENABLED = '0'
+            $env:GOOS = 'windows'
+            $env:GOARCH = 'amd64'
+            go build -ldflags "-s -w -X main.version=0.1.0" -o $out ./cmd/imc
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/codeany.exe target/release/codeany.exe -Force
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $version = (cargo pkgid --locked) -replace '.*[#@]', ''
+          New-Item -ItemType Directory -Force target/packages | Out-Null
+          Compress-Archive -Path target/release/codeany.exe,target/release/imc.exe -DestinationPath "target/packages/CodeAny_${version}_windows_x64.zip"
+          Get-ChildItem target/packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codeany-windows-x64
+          path: target/packages/*.zip
+          if-no-files-found: error
+
+  linux:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config cmake clang libssl-dev libzstd-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
+            libfontconfig-dev libfreetype-dev libvulkan-dev libasound2-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev \
+            libdbus-1-dev libpipewire-0.3-dev libgbm-dev libegl1-mesa-dev
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.0"
+          cache: false
+      - name: Build imc sidecar
+        env:
+          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
+        run: |
+          set -euo pipefail
+          mkdir -p target/release
+          imc_dir="$RUNNER_TEMP/imc-src"
+          rm -rf "$imc_dir"
+          git clone --depth 1 "$IMC_REPO" "$imc_dir"
+          git -C "$imc_dir" fetch --depth 1 origin "$IMC_REV"
+          git -C "$imc_dir" checkout --detach "$IMC_REV"
+          (cd "$imc_dir" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X main.version=0.1.0" -o "$GITHUB_WORKSPACE/target/release/imc" ./cmd/imc)
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package tar.gz
+        run: |
+          set -euo pipefail
+          VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
+          mkdir -p target/packages
+          STAGE="target/packages/CodeAny_${VERSION}_linux_x86_64"
+          mkdir -p "$STAGE"
+          cp target/release/codeany target/release/imc packaging/linux/codeany.desktop "$STAGE/"
+          cp assets/codeany.png "$STAGE/codeany.png"
+          tar -czf "$STAGE.tar.gz" -C target/packages "$(basename "$STAGE")"
+          rm -rf "$STAGE"
+          ls -lh target/packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codeany-linux-x86_64
+          path: target/packages/*.tar.gz
+          if-no-files-found: error

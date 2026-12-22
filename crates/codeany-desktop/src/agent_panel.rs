@@ -297,6 +297,8 @@ struct CachedMarkdownEntry {
     row: usize,
     live: bool,
     source: SharedString,
+    last_updated: std::time::Instant,
+    flush_pending: bool,
     state: Entity<TextViewState>,
     last_rendered: RenderedText,
     _observe: Subscription,
@@ -5193,7 +5195,7 @@ impl AgentPanel {
         live: bool,
         cx: &mut Context<Self>,
     ) -> Entity<TextViewState> {
-        let normalized = crate::style::normalize_markdown_bold_cached(SharedString::from(raw_text.to_string()));
+        let throttle = std::time::Duration::from_millis(crate::style::stream_throttle_ms(cx));
         let key = MarkdownCacheKey { thread_id, item_ix, part };
         let existing = {
             let mut cache = self.chat_markdown.borrow_mut();
@@ -5201,24 +5203,49 @@ impl AgentPanel {
             cache.entries.get_mut(&key).map(|entry| {
                 entry.row = row;
                 entry.live = live;
-                let changed = entry.source != normalized;
-                if changed {
-                    entry.source = normalized.clone();
-                }
-                (entry.state.clone(), changed)
+                let elapsed = entry.last_updated.elapsed();
+                let wait = if live && !throttle.is_zero() && elapsed < throttle {
+                    let remain = throttle - elapsed;
+                    let schedule = !entry.flush_pending;
+                    entry.flush_pending = true;
+                    Some((remain, schedule))
+                } else {
+                    None
+                };
+                (entry.state.clone(), entry.source.clone(), wait)
             })
         };
-        if let Some((state, changed)) = existing {
-            if changed {
+        if let Some((state, prev_source, wait)) = existing {
+            if let Some((remain, schedule)) = wait {
+                if schedule {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(remain).await;
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(entry) = this.chat_markdown.borrow_mut().entries.get_mut(&key) {
+                                entry.flush_pending = false;
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                return state;
+            }
+            let normalized = crate::style::normalize_markdown_bold_cached(SharedString::from(raw_text.to_string()));
+            if prev_source != normalized {
                 state.update(cx, |s, cx| s.set_text(normalized.as_ref(), cx));
                 let rendered = state.read(cx).rendered_text();
                 if let Some(entry) = self.chat_markdown.borrow_mut().entries.get_mut(&key) {
+                    entry.source = normalized;
+                    entry.last_updated = std::time::Instant::now();
+                    entry.flush_pending = false;
                     entry.last_rendered = rendered;
                 }
             }
             return state;
         }
 
+        let normalized = crate::style::normalize_markdown_bold_cached(SharedString::from(raw_text.to_string()));
         let state = cx.new(|cx| TextViewState::markdown(normalized.as_ref(), cx));
         let last_rendered = state.read(cx).rendered_text();
         let observe = cx.observe(&state, move |this, state, cx| {
@@ -5247,6 +5274,8 @@ impl AgentPanel {
                 row,
                 live,
                 source: normalized,
+                last_updated: std::time::Instant::now(),
+                flush_pending: false,
                 state: state.clone(),
                 last_rendered,
                 _observe: observe,
@@ -9149,7 +9178,7 @@ impl AgentPanel {
             );
         }
 
-        if let Some(error) = failed_error {
+        if let Some(ref error) = failed_error {
             root = root.child(
                 div()
                     .flex()
@@ -9168,7 +9197,7 @@ impl AgentPanel {
                                 let turn_id = turn_id.clone();
                                 move |this, _, _, cx| this.retry_pending_prompt(thread_id, &turn_id, cx)
                             }))
-                            .app_tooltip(tf("Retry send · {error}", &[("error", error)])),
+                            .app_tooltip(tf("Retry send · {error}", &[("error", error.clone())])),
                     )
                     .child(
                         Button::new(("remove-pending-prompt", turn_hash))
@@ -9222,6 +9251,21 @@ impl AgentPanel {
             );
         }
 
+        if let Some(err) = failed_error {
+            root = root.child(
+                div()
+                    .max_w(relative(0.82))
+                    .px(layout::SPACE_3)
+                    .py(layout::SPACE_2)
+                    .rounded(layout::RADIUS)
+                    .border_1()
+                    .border_color(theme.danger.opacity(0.4))
+                    .bg(theme.danger.opacity(0.08))
+                    .text_size(TEXT)
+                    .text_color(theme.danger)
+                    .child(err),
+            );
+        }
         root.into_any_element()
     }
 
@@ -10437,6 +10481,64 @@ pub(super) fn render_file_cards(
 /// One rendered attachment where the local pixel source (`display`, e.g. a
 /// cached copy of a remote image) may differ from the logical file `target`
 /// opened in the Preview surface when clicked.
+/// Downscale large chat images (> `max_dim` px on the longest side) into a cached
+/// thumbnail so GPUI doesn't keep full 4K/Retina RGBA textures in GPU memory.
+/// `max_dim == 0` disables downsampling and returns the original path.
+fn chat_thumbnail_path(path: &std::path::Path, max_dim: u32) -> PathBuf {
+    use std::hash::{Hash as _, Hasher as _};
+    use std::sync::{LazyLock, Mutex};
+    const MAX_CACHE: usize = 256;
+    static CACHE: LazyLock<Mutex<HashMap<(PathBuf, u32), PathBuf>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    if max_dim == 0 {
+        return path.to_path_buf();
+    }
+    let cache_key = (path.to_path_buf(), max_dim);
+    if let Ok(map) = CACHE.lock()
+        && let Some(cached) = map.get(&cache_key)
+        && cached.exists()
+    {
+        return cached.clone();
+    }
+
+    let result = (|| -> Option<PathBuf> {
+        let meta = std::fs::metadata(path).ok()?;
+        let (w, h) = image::image_dimensions(path).ok()?;
+        if w <= max_dim && h <= max_dim {
+            return Some(path.to_path_buf());
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        path.hash(&mut hasher);
+        max_dim.hash(&mut hasher);
+        meta.len().hash(&mut hasher);
+        if let Ok(modified) = meta.modified()
+            && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+        {
+            dur.as_secs().hash(&mut hasher);
+        }
+        let dir = crate::threads::images_dir()
+            .map(|d| d.join("thumbs"))
+            .unwrap_or_else(|| std::env::temp_dir().join("codeany-thumbs"));
+        std::fs::create_dir_all(&dir).ok()?;
+        let out = dir.join(format!("{:016x}.jpg", hasher.finish()));
+        if !out.exists() {
+            let img = image::open(path).ok()?;
+            let resized = img.resize(max_dim, max_dim, image::imageops::FilterType::Triangle);
+            resized.to_rgb8().save(&out).ok()?;
+        }
+        Some(out)
+    })()
+    .unwrap_or_else(|| path.to_path_buf());
+
+    if let Ok(mut map) = CACHE.lock() {
+        if map.len() >= MAX_CACHE {
+            map.clear();
+        }
+        map.insert(cache_key, result.clone());
+    }
+    result
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct AttachmentItem {
     pub display: PathBuf,
@@ -10503,7 +10605,7 @@ pub(super) fn render_attachment_items(
                     .rounded(px(12.))
                     .overflow_hidden()
                     .cursor_pointer()
-                    .child(img(item.display.clone()).size_full().object_fit(fit))
+                    .child(img(chat_thumbnail_path(&item.display, crate::style::thumbnail_max_px())).size_full().object_fit(fit))
                     .on_click(move |_, _, cx| {
                         let _ = panel.update(cx, |_, cx| {
                             cx.emit(AgentPanelEvent::OpenFile {
@@ -10538,7 +10640,7 @@ pub(super) fn render_attachment_items(
                             .rounded(px(10.))
                             .overflow_hidden()
                             .cursor_pointer()
-                            .child(img(item.display.clone()).size_full().object_fit(ObjectFit::Cover))
+                            .child(img(chat_thumbnail_path(&item.display, crate::style::thumbnail_max_px())).size_full().object_fit(ObjectFit::Cover))
                             .on_click(move |_, _, cx| {
                                 let _ = panel.update(cx, |_, cx| {
                                     cx.emit(AgentPanelEvent::OpenFile {

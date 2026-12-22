@@ -863,6 +863,234 @@ fn toml_top_level_string(config: &str, key: &str) -> Option<String> {
     None
 }
 
+/// For a local Codex agent configured with a custom `model_provider` (anything
+/// other than OpenAI), build the model list from its `models_cache.json` and
+/// `config.toml` so custom models (e.g. GLM, DeepSeek, relays) appear in the
+/// picker instead of OpenAI's built-in catalog returned by `agl`'s env-less
+/// `model/list` probe.
+fn codex_custom_models(agent: &str) -> Option<Vec<ModelInfo>> {
+    let base = agent_base(agent);
+    let protocol = agent_protocol(agent);
+    if protocol != Some(agl::agents::Protocol::Codex) && base != "codex" {
+        return None;
+    }
+
+    let cfg = agl::config::Config::load().unwrap_or_default();
+    let explicit_home = cfg
+        .custom_agents
+        .iter()
+        .find(|c| c.id == agent)
+        .and_then(|c| c.env.get("CODEX_HOME"))
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let source_home = ORIGINAL_AGENT_ENV.get().map(|o| o.codex_source.clone());
+    let primary_home = explicit_home
+        .or_else(|| {
+            is_agent_isolated(agent).then(|| agl::config::home().join("agents").join("codex"))
+        })
+        .or_else(|| source_home.clone())?;
+
+    let read_from_homes = |filename: &str| -> Option<String> {
+        std::fs::read_to_string(primary_home.join(filename))
+            .ok()
+            .or_else(|| {
+                source_home
+                    .as_ref()
+                    .filter(|s| *s != &primary_home)
+                    .and_then(|s| std::fs::read_to_string(s.join(filename)).ok())
+            })
+    };
+
+    let config = read_from_homes("config.toml")?;
+    let provider = toml_top_level_string(&config, "model_provider")
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("openai"))?;
+    let default_model = toml_top_level_string(&config, "model")
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+
+    let mut models = Vec::new();
+    if let Some(raw_cache) = read_from_homes("models_cache.json")
+        && let Ok(parsed) = serde_json::from_str::<Value>(&raw_cache)
+    {
+        for entry in parsed["models"].as_array().into_iter().flatten() {
+            if entry["visibility"].as_str() == Some("hidden") {
+                continue;
+            }
+            let Some(slug) = entry["slug"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let name = entry["display_name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(slug)
+                .to_string();
+            let description = entry["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let efforts: Vec<String> = entry["supported_reasoning_levels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|lvl| lvl["effort"].as_str().map(String::from))
+                .collect();
+            models.push(ModelInfo {
+                id: slug.to_string(),
+                name,
+                description,
+                efforts,
+                default: false,
+            });
+        }
+    }
+
+    if let Some(dm) = default_model {
+        if let Some(pos) = models.iter().position(|m| m.id == dm) {
+            let mut chosen = models.remove(pos);
+            chosen.default = true;
+            models.insert(0, chosen);
+        } else {
+            models.insert(
+                0,
+                ModelInfo {
+                    id: dm.clone(),
+                    name: dm,
+                    description: format!("Configured in config.toml ({provider})"),
+                    efforts: Vec::new(),
+                    default: true,
+                },
+            );
+        }
+    } else if let Some(first) = models.first_mut() {
+        first.default = true;
+    }
+
+    (!models.is_empty()).then_some(models)
+}
+
+pub const CUSTOM_PROVIDER_ENV_KEY: &str = "CODEANY_CUSTOM_API_KEY";
+
+fn toml_escape(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Whether `agent` (or a draft with `source`/`new_protocol`) uses the Codex protocol.
+pub fn is_codex_agent_kind(
+    agent: &str,
+    source: Option<&str>,
+    new_protocol: Option<agl::agents::Protocol>,
+) -> bool {
+    if let Some(p) = new_protocol {
+        return p == agl::agents::Protocol::Codex;
+    }
+    let id = source.unwrap_or(agent);
+    agent_protocol(id) == Some(agl::agents::Protocol::Codex) || agent_base(id) == "codex"
+}
+
+/// Whether `agent` (or a draft with `source`/`new_protocol`) uses the Claude Code protocol.
+pub fn is_claude_agent_kind(
+    agent: &str,
+    source: Option<&str>,
+    new_protocol: Option<agl::agents::Protocol>,
+) -> bool {
+    if let Some(p) = new_protocol {
+        return p == agl::agents::Protocol::Claude;
+    }
+    let id = source.unwrap_or(agent);
+    agent_protocol(id) == Some(agl::agents::Protocol::Claude) || agent_base(id) == "claude"
+}
+
+/// Dedicated per-agent `CODEX_HOME` directory managed by CodeAny for custom providers.
+pub fn managed_codex_home(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent)
+}
+
+/// Read `(base_url, model, api_key)` from a Codex agent's managed custom provider config, if any.
+pub fn codex_custom_provider_config(
+    agent: &str,
+    env: &[(String, String)],
+) -> Option<(String, String, String)> {
+    let managed = managed_codex_home(agent);
+    let configured_home = env
+        .iter()
+        .find(|(k, _)| k == "CODEX_HOME")
+        .map(|(_, v)| PathBuf::from(v.trim()))?;
+    if configured_home != managed {
+        return None;
+    }
+    let config = std::fs::read_to_string(managed.join("config.toml")).ok()?;
+    let provider = toml_top_level_string(&config, "model_provider")?;
+    if provider != "custom" {
+        return None;
+    }
+    let model = toml_top_level_string(&config, "model").unwrap_or_default();
+    let mut in_table = false;
+    let mut base_url = String::new();
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_table = line == "[model_providers.custom]";
+            continue;
+        }
+        if !in_table {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim() == "base_url"
+        {
+            let v = v.split('#').next().unwrap_or("").trim();
+            base_url = v.trim_matches(|c| c == '"' || c == '\'').to_string();
+            break;
+        }
+    }
+    let api_key = env
+        .iter()
+        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
+        return None;
+    }
+    Some((base_url, model, api_key))
+}
+
+fn upsert_env(env: &mut Vec<(String, String)>, key: &str, value: String) {
+    if let Some((_, existing)) = env.iter_mut().find(|(k, _)| k == key) {
+        *existing = value;
+    } else {
+        env.push((key.to_string(), value));
+    }
+}
+
+/// Write a managed `config.toml` for a Codex agent and wire `CODEX_HOME` + API key into `env`.
+pub fn apply_codex_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_codex_home(agent);
+    std::fs::create_dir_all(&dir)?;
+    let content = format!(
+        "model_provider = \"custom\"\nmodel = \"{}\"\n\n[model_providers.custom]\nname = \"custom\"\nbase_url = \"{}\"\nenv_key = \"{CUSTOM_PROVIDER_ENV_KEY}\"\nwire_api = \"responses\"\n",
+        toml_escape(model.trim()),
+        toml_escape(base_url.trim()),
+    );
+    std::fs::write(dir.join("config.toml"), content)?;
+    upsert_env(env, "CODEX_HOME", dir.display().to_string());
+    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when a Codex custom provider is cleared.
+pub fn clear_codex_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_codex_home(agent).display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "CODEX_HOME" && v.trim() == managed)));
+}
+
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
 /// its login. Codex hashes `CODEX_HOME` into its OS keychain key when using
 /// keyring-only credentials; file-backed `auth.json` (the default) and API-key
@@ -2222,9 +2450,13 @@ impl Backend {
             sync_agent_homes();
         }
         let shared = self.shared.clone();
+        let is_local = self.shared.machine.is_none();
         let agent = agent.to_string();
         let is_cursor = is_cursor_agent(&agent, bin_path.as_deref());
         spawn(async move {
+            if is_local && let Some(models) = codex_custom_models(&agent) {
+                return Ok(models);
+            }
             let value = shared.call("agents.models", json!({ "agent": agent })).await?;
             let mut models: Vec<ModelInfo> = value["models"]
                 .as_array()
