@@ -24,7 +24,7 @@ env:
   CARGO_TERM_COLOR: always
   # Set to a specific platform (e.g. "macos-arm64") to build only that target on push,
   # or leave empty ("") to build all 6 platforms on push.
-  PUSH_ONLY_PLATFORM: ""
+  PUSH_ONLY_PLATFORM: "windows-arm64"
 
 permissions:
   contents: read
@@ -208,15 +208,19 @@ jobs:
         run: |
           $version = (cargo pkgid --locked) -replace '.*[#@]', ''
           New-Item -ItemType Directory -Force target/packages | Out-Null
-          if (-not (Get-Command magick -ErrorAction SilentlyContinue)) {
-            choco install imagemagick -y --no-progress
-            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          if (Get-Command magick -ErrorAction SilentlyContinue) {
+            magick assets/codeany.png -define icon:auto-resize=256,128,64,48,32,16 target/packages/codeany.ico
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            # Embed PNG directly in a valid ICO container when ImageMagick is unavailable (e.g. windows-11-arm).
+            python -c "import struct; png=open('assets/codeany.png','rb').read(); open('target/packages/codeany.ico','wb').write(struct.pack('<HHH',0,1,1)+struct.pack('<BBBBHHII',0,0,0,0,1,32,len(png),22)+png)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          if (-not (Test-Path target/packages/codeany.ico)) { throw "codeany.ico was not created" }
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress
             $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
           }
-          magick assets/codeany.png -define icon:auto-resize=256,128,64,48,32,16 target/packages/codeany.ico
           iscc "/DVersion=$version" "/DArch=${{ matrix.arch }}" "/DSource=..\..\target\release" packaging\windows\codeany.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path target/release/codeany.exe,target/release/imc.exe -DestinationPath "target/packages/CodeAny_${version}_windows_${{ matrix.arch }}.zip"
