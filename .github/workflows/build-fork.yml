@@ -2,6 +2,8 @@
 name: Fork Build (All Platforms)
 
 on:
+  push:
+    branches: [build/all-platforms]
   workflow_dispatch:
     inputs:
       platform:
@@ -20,6 +22,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Set to a specific platform (e.g. "macos-arm64") to build only that target on push,
+  # or leave empty ("") to build all 6 platforms on push.
+  PUSH_ONLY_PLATFORM: "macos-arm64"
 
 permissions:
   contents: read
@@ -49,6 +54,8 @@ jobs:
         id: filter
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.platform }}" != "all" && "${{ inputs.platform }}" != "${{ matrix.input }}" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "push" && -n "$PUSH_ONLY_PLATFORM" && "$PUSH_ONLY_PLATFORM" != "${{ matrix.input }}" ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -144,6 +151,8 @@ jobs:
         run: |
           if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.platform }}" -ne "all" -and "${{ inputs.platform }}" -ne "${{ matrix.input }}") {
             "run=false" >> $env:GITHUB_OUTPUT
+          } elseif ("${{ github.event_name }}" -eq "push" -and $env:PUSH_ONLY_PLATFORM -and $env:PUSH_ONLY_PLATFORM -ne "${{ matrix.input }}") {
+            "run=false" >> $env:GITHUB_OUTPUT
           } else {
             "run=true" >> $env:GITHUB_OUTPUT
           }
@@ -226,6 +235,8 @@ jobs:
         id: filter
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.platform }}" != "all" && "${{ inputs.platform }}" != "${{ matrix.input }}" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "push" && -n "$PUSH_ONLY_PLATFORM" && "$PUSH_ONLY_PLATFORM" != "${{ matrix.input }}" ]]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
