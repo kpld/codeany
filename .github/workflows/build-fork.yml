@@ -24,7 +24,7 @@ env:
   CARGO_TERM_COLOR: always
   # Set to a specific platform (e.g. "macos-arm64") to build only that target on push,
   # or leave empty ("") to build all 6 platforms on push.
-  PUSH_ONLY_PLATFORM: "macos-arm64"
+  PUSH_ONLY_PLATFORM: ""
 
 permissions:
   contents: read
@@ -202,19 +202,32 @@ jobs:
           cargo build --release --locked --target ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "target/${{ matrix.target }}/release/codeany.exe" target/release/codeany.exe -Force
-      - name: Package zip
+      - name: Package zip and setup.exe
         if: steps.filter.outputs.run == 'true'
         shell: pwsh
         run: |
           $version = (cargo pkgid --locked) -replace '.*[#@]', ''
           New-Item -ItemType Directory -Force target/packages | Out-Null
+          if (-not (Get-Command magick -ErrorAction SilentlyContinue)) {
+            choco install imagemagick -y --no-progress
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          }
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          }
+          magick assets/codeany.png -define icon:auto-resize=256,128,64,48,32,16 target/packages/codeany.ico
+          iscc "/DVersion=$version" "/DArch=${{ matrix.arch }}" "/DSource=..\..\target\release" packaging\windows\codeany.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path target/release/codeany.exe,target/release/imc.exe -DestinationPath "target/packages/CodeAny_${version}_windows_${{ matrix.arch }}.zip"
           Get-ChildItem target/packages/
       - uses: actions/upload-artifact@v4
         if: steps.filter.outputs.run == 'true'
         with:
           name: codeany-windows-${{ matrix.arch }}
-          path: target/packages/*.zip
+          path: |
+            target/packages/*.exe
+            target/packages/*.zip
           if-no-files-found: error
 
   linux:
@@ -283,12 +296,16 @@ jobs:
       - name: Build
         if: steps.filter.outputs.run == 'true'
         run: cargo build --release --locked
-      - name: Package tar.gz
+      - name: Package deb and tar.gz
         if: steps.filter.outputs.run == 'true'
+        env:
+          DEB_ARCH: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
           VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
           mkdir -p target/packages
+          cargo install cargo-deb --locked
+          cargo deb --no-build --output "target/packages/codeany_${VERSION}_${DEB_ARCH}.deb"
           STAGE="target/packages/CodeAny_${VERSION}_linux_${{ matrix.arch }}"
           mkdir -p "$STAGE"
           cp target/release/codeany target/release/imc packaging/linux/codeany.desktop "$STAGE/"
@@ -300,5 +317,7 @@ jobs:
         if: steps.filter.outputs.run == 'true'
         with:
           name: codeany-linux-${{ matrix.arch }}
-          path: target/packages/*.tar.gz
+          path: |
+            target/packages/*.deb
+            target/packages/*.tar.gz
           if-no-files-found: error

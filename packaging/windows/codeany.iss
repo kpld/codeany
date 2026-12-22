@@ -6,6 +6,9 @@
 #ifndef Source
   #define Source "..\..\target\release"
 #endif
+#ifndef Arch
+  #define Arch "x64"
+#endif
 
 [Setup]
 AppId={{6F4C2E8B-4D1A-4E8B-9C55-2B7A1D0C0DE1}
@@ -20,13 +23,18 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\target\packages
-OutputBaseFilename=CodeAny_{#Version}_x64_setup
+OutputBaseFilename=CodeAny_{#Version}_{#Arch}_setup
 SetupIconFile=..\..\target\packages\codeany.ico
 UninstallDisplayIcon={app}\codeany.ico
 Compression=lzma2
 SolidCompression=yes
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 WizardStyle=modern
 
 [Files]
