@@ -81,9 +81,11 @@ jobs:
           CODEANY_IMC_BIN: ${{ runner.temp }}/imc
         run: |
           set -euo pipefail
+          VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
           ./scripts/bundle.sh release target/CodeAny.app
           /usr/bin/codesign --force --deep --sign - target/CodeAny.app
-          VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
+          rm -rf target/release
+          df -h
           mkdir -p target/packages
           ls -lh target/CodeAny.app/Contents/MacOS/
           hdiutil create -volname "CodeAny" -srcfolder target/CodeAny.app -ov -format UDZO "target/packages/CodeAny_${VERSION}_${{ matrix.arch }}.dmg"
