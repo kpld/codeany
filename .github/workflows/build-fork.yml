@@ -2,8 +2,6 @@
 name: Fork Build (All Platforms)
 
 on:
-  push:
-    branches: [build/all-platforms]
   workflow_dispatch:
     inputs:
       platform:
@@ -37,10 +35,12 @@ jobs:
           - runner: macos-15-intel
             arch: x86_64
             goarch: amd64
+            target: ""
             input: macos-x86_64
-          - runner: macos-15
+          - runner: macos-15-intel
             arch: arm64
             goarch: arm64
+            target: aarch64-apple-darwin
             input: macos-arm64
     runs-on: ${{ matrix.runner }}
     steps:
@@ -55,7 +55,11 @@ jobs:
           fi
       - name: Rust toolchain (rust-toolchain.toml)
         if: steps.filter.outputs.run == 'true'
-        run: rustup show
+        run: |
+          rustup show
+          if [[ -n "${{ matrix.target }}" ]]; then
+            rustup target add "${{ matrix.target }}"
+          fi
       - uses: Swatinem/rust-cache@v2
         if: steps.filter.outputs.run == 'true'
       - uses: actions/setup-go@v5
@@ -82,6 +86,7 @@ jobs:
         if: steps.filter.outputs.run == 'true'
         env:
           CODEANY_IMC_BIN: ${{ runner.temp }}/imc
+          CODEANY_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
