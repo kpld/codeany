@@ -24,7 +24,7 @@ env:
   CARGO_TERM_COLOR: always
   # Set to a specific platform (e.g. "macos-arm64") to build only that target on push,
   # or leave empty ("") to build all 6 platforms on push.
-  PUSH_ONLY_PLATFORM: "windows-arm64"
+  PUSH_ONLY_PLATFORM: ""
 
 permissions:
   contents: read
