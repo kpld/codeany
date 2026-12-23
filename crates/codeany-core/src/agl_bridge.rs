@@ -3462,8 +3462,35 @@ fn enrich_agent_install_commands(agents: &mut [AgentInfo], local: bool) {
     enrich_agent_install_commands_for_platform(agents, windows);
 }
 
+fn windows_winget_fallback(agent_id: &str, cmd: &str, package: Option<&str>) -> Option<String> {
+    let trimmed = cmd.trim();
+    if !trimmed.starts_with("winget install ") {
+        return None;
+    }
+    let pkg = package?;
+    let hint = if agent_id == "claude" {
+        " You can install Claude Code with: irm https://claude.ai/install.ps1 | iex"
+    } else {
+        ""
+    };
+    Some(format!(
+        "if (Get-Command winget -ErrorAction SilentlyContinue) {{ {trimmed} }} elseif (Get-Command npm.cmd -ErrorAction SilentlyContinue) {{ npm.cmd install -g {pkg}@latest }} else {{ Write-Error 'Neither winget nor npm.cmd was found.{hint}'; exit 1 }}"
+    ))
+}
+
 fn enrich_agent_install_commands_for_platform(agents: &mut [AgentInfo], windows: bool) {
     for agent in agents {
+        if windows && !agent.available {
+            if let Some(install) = agent.install.as_mut() {
+                if let Some(rewritten) = install
+                    .install_command
+                    .as_deref()
+                    .and_then(|cmd| windows_winget_fallback(&agent.id, cmd, install.package.as_deref()))
+                {
+                    install.install_command = Some(rewritten);
+                }
+            }
+        }
         let Some(cmd) = fallback_install_command(&agent.id, windows) else { continue };
         let install = agent.install.get_or_insert_with(agl::protocol::InstallInfo::default);
         if !agent.available {
@@ -3970,5 +3997,47 @@ mod antigravity_compat_tests {
             Some("Invoke-RestMethod https://app.factory.ai/cli/windows | Invoke-Expression")
         );
         assert_eq!(agents[2].install.as_ref().and_then(|i| i.update_command.as_deref()), None);
+    }
+
+    #[test]
+    fn windows_winget_install_falls_back_to_npm() {
+        let mut agents = vec![stub_agent(
+            "claude",
+            false,
+            None,
+            Some(agl::protocol::InstallInfo {
+                package: Some("@anthropic-ai/claude-code".into()),
+                install_command: Some("winget install --exact --id Anthropic.ClaudeCode".into()),
+                ..Default::default()
+            }),
+        )];
+        enrich_agent_install_commands_for_platform(&mut agents, true);
+        let cmd = agents[0]
+            .install
+            .as_ref()
+            .and_then(|i| i.install_command.as_deref())
+            .unwrap();
+        assert!(cmd.contains("Get-Command winget"));
+        assert!(cmd.contains("winget install --exact --id Anthropic.ClaudeCode"));
+        assert!(cmd.contains("Get-Command npm.cmd"));
+        assert!(cmd.contains("npm.cmd install -g @anthropic-ai/claude-code@latest"));
+        assert!(cmd.contains("irm https://claude.ai/install.ps1 | iex"));
+
+        // Non-Windows leaves install_command untouched.
+        let mut unix = vec![stub_agent(
+            "claude",
+            false,
+            None,
+            Some(agl::protocol::InstallInfo {
+                package: Some("@anthropic-ai/claude-code".into()),
+                install_command: Some("curl -fsSL https://claude.ai/install.sh | bash".into()),
+                ..Default::default()
+            }),
+        )];
+        enrich_agent_install_commands_for_platform(&mut unix, false);
+        assert_eq!(
+            unix[0].install.as_ref().and_then(|i| i.install_command.as_deref()),
+            Some("curl -fsSL https://claude.ai/install.sh | bash")
+        );
     }
 }
