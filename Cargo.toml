@@ -54,6 +54,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "
 snow = "0.9"
 hkdf = "0.12"
 sha2 = "0.10"
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 local-ip-address = "0.6"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 croner = "5"

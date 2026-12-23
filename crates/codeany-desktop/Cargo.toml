@@ -43,6 +43,7 @@ croner.workspace = true
 chrono-tz.workspace = true
 iana-time-zone.workspace = true
 sha2.workspace = true
+tray-icon.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

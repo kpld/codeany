@@ -454,6 +454,7 @@ mod surface_host;
 mod surfaces;
 mod terminal;
 mod terminal_workspace;
+mod tray;
 #[cfg(target_os = "macos")]
 mod updater;
 #[cfg(not(target_os = "macos"))]
@@ -551,6 +552,7 @@ pub fn set_app_menus(cx: &mut App) {
             MenuItem::action(t("Minimize"), Minimize),
         ]),
     ]);
+    tray::refresh_menu(cx);
 }
 
 /// Startup can fail before there is a workspace window to host a prompt.
@@ -653,7 +655,7 @@ pub fn run_app() {
         }
     });
 
-    app.with_assets(style::Assets).run(move |cx| {
+    app.with_quit_mode(QuitMode::Explicit).with_assets(style::Assets).run(move |cx| {
         gpui_kit::init(cx);
         style::init_window_themes(cx);
         hub_view::init(initial, cx);
@@ -663,10 +665,12 @@ pub fn run_app() {
         keymap::init(cx);
 
         device_cli::attach(cx, desktop_listener, background::show);
+        tray::init(cx);
 
         cx.on_action(|_: &Quit, cx| background::quit(cx));
         cx.on_action(|_: &QuitCompletely, cx| background::quit_completely(cx));
-        cx.on_app_quit(|_| {
+        cx.on_app_quit(|cx| {
+            tray::shutdown(cx);
             device_cli::stop_desktop_listener();
             hub::quitting();
             async {}
@@ -684,7 +688,11 @@ pub fn run_app() {
 
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
-                background::quit(cx);
+                if background::enabled() && tray::is_available(cx) {
+                    hub::quitting();
+                } else {
+                    background::quit(cx);
+                }
             }
         })
         .detach();
