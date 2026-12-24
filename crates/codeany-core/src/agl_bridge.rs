@@ -1382,39 +1382,27 @@ pub fn managed_hermes_home(agent: &str) -> PathBuf {
     agl::config::home().join("agents").join(agent).join("hermes-home")
 }
 
-/// Read `(base_url, model, api_key)` from a Hermes agent's managed custom provider config, if any.
+/// Read `(base_url, model, api_key)` from a Hermes agent's custom provider env vars, if any.
+///
+/// We intentionally do NOT override `HERMES_HOME` to an empty directory because
+/// Hermes treats a new `HERMES_HOME` as a fresh data root and attempts to reinstall
+/// its full dependency tree before answering ACP `initialize`.
 pub fn hermes_custom_provider_config(
-    agent: &str,
+    _agent: &str,
     env: &[(String, String)],
 ) -> Option<(String, String, String)> {
-    let path = managed_hermes_home(agent).join("config.yaml");
-    let text = std::fs::read_to_string(path).ok()?;
-    let mut base_url = String::new();
-    let mut model = String::new();
-    for line in text.lines().map(str::trim) {
-        if model.is_empty() {
-            if let Some(rest) = line.strip_prefix("default:") {
-                model = rest.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
-            }
-        }
-        if base_url.is_empty() {
-            if let Some(rest) = line.strip_prefix("base_url:") {
-                base_url = rest.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
-            }
-        }
-    }
-    let api_key = env
-        .iter()
-        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
+    let get = |k: &str| env.iter().find(|(ek, _)| ek == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    let base_url = get("OPENAI_BASE_URL");
+    let model = get("HERMES_INFERENCE_MODEL");
+    let api_key = get("OPENAI_API_KEY");
     if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
         return None;
     }
     Some((base_url, model, api_key))
 }
 
-/// Write an isolated `config.yaml` for a Hermes agent and wire `HERMES_HOME` + API key into `env`.
+/// Wire custom OpenAI-compatible provider env vars into a Hermes agent without
+/// overriding `HERMES_HOME` (so Hermes reuses its already-installed runtime).
 pub fn apply_hermes_custom_provider(
     agent: &str,
     base_url: &str,
@@ -1422,25 +1410,23 @@ pub fn apply_hermes_custom_provider(
     api_key: &str,
     env: &mut Vec<(String, String)>,
 ) -> Result<()> {
-    let dir = managed_hermes_home(agent);
-    std::fs::create_dir_all(&dir)?;
-    let model_trimmed = model.trim();
-    let base_trimmed = base_url.trim();
-    let yaml = format!(
-        "model:\n  default: \"{}\"\n  provider: custom:custom\n  context_length: 64000\n\nproviders:\n  custom:\n    base_url: \"{}\"\n    key_env: {CUSTOM_PROVIDER_ENV_KEY}\n    transport: chat_completions\n",
-        toml_escape(model_trimmed),
-        toml_escape(base_trimmed),
-    );
-    std::fs::write(dir.join("config.yaml"), yaml)?;
-    upsert_env(env, "HERMES_HOME", dir.display().to_string());
-    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    let managed = managed_hermes_home(agent).display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "HERMES_HOME" && v.trim() == managed)));
+    upsert_env(env, "OPENAI_BASE_URL", base_url.trim().to_string());
+    upsert_env(env, "HERMES_INFERENCE_MODEL", model.trim().to_string());
+    upsert_env(env, "OPENAI_API_KEY", api_key.trim().to_string());
     Ok(())
 }
 
 /// Remove CodeAny-managed custom provider env vars when a Hermes custom provider is cleared.
 pub fn clear_hermes_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
     let managed = managed_hermes_home(agent).display().to_string();
-    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "HERMES_HOME" && v.trim() == managed)));
+    env.retain(|(k, v)| {
+        !(matches!(
+            k.as_str(),
+            "OPENAI_BASE_URL" | "HERMES_INFERENCE_MODEL" | "OPENAI_API_KEY" | CUSTOM_PROVIDER_ENV_KEY
+        ) || (k == "HERMES_HOME" && v.trim() == managed))
+    });
 }
 
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
