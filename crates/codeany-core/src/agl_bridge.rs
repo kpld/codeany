@@ -1009,6 +1009,19 @@ pub fn is_opencode_agent_kind(agent: &str, source: Option<&str>) -> bool {
     agent_base(id) == "opencode"
 }
 
+/// Whether `agent` (or a draft with `source`/`new_protocol`) uses the Pi protocol.
+pub fn is_pi_agent_kind(
+    agent: &str,
+    source: Option<&str>,
+    new_protocol: Option<agl::agents::Protocol>,
+) -> bool {
+    if let Some(p) = new_protocol {
+        return p == agl::agents::Protocol::Pi;
+    }
+    let id = source.unwrap_or(agent);
+    agent_protocol(id) == Some(agl::agents::Protocol::Pi) || agent_base(id) == "pi"
+}
+
 /// Dedicated per-agent `CODEX_HOME` directory managed by CodeAny for custom providers.
 pub fn managed_codex_home(agent: &str) -> PathBuf {
     agl::config::home().join("agents").join(agent)
@@ -1209,6 +1222,83 @@ pub fn apply_opencode_custom_provider(
 pub fn clear_opencode_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
     let managed = managed_opencode_config_dir(agent).join("opencode.json").display().to_string();
     env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "OPENCODE_CONFIG" && v.trim() == managed)));
+}
+
+/// Dedicated per-agent `PI_CODING_AGENT_DIR` directory managed by CodeAny for custom providers.
+pub fn managed_pi_agent_dir(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent).join("pi-agent")
+}
+
+/// Read `(base_url, model, api_key)` from a Pi agent's managed custom provider config, if any.
+pub fn pi_custom_provider_config(
+    agent: &str,
+    env: &[(String, String)],
+) -> Option<(String, String, String)> {
+    let path = managed_pi_agent_dir(agent).join("models.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let val: Value = serde_json::from_str(&text).ok()?;
+    let base_url = val
+        .pointer("/providers/custom/baseUrl")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let model = val
+        .pointer("/providers/custom/models/0/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let api_key = env
+        .iter()
+        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
+        return None;
+    }
+    Some((base_url, model, api_key))
+}
+
+/// Write an isolated `models.json` for a Pi agent and wire `PI_CODING_AGENT_DIR` + API key into `env`.
+pub fn apply_pi_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_pi_agent_dir(agent);
+    std::fs::create_dir_all(&dir)?;
+    let model_trimmed = model.trim();
+    let base_trimmed = base_url.trim();
+    let cfg = serde_json::json!({
+        "$schema": "https://pi.dev/schemas/models.schema.json",
+        "providers": {
+            "custom": {
+                "name": "Custom",
+                "api": "openai-completions",
+                "baseUrl": base_trimmed,
+                "apiKey": format!("${CUSTOM_PROVIDER_ENV_KEY}"),
+                "models": [
+                    {
+                        "id": model_trimmed,
+                        "name": model_trimmed,
+                        "contextWindow": 128000,
+                        "maxTokens": 8192
+                    }
+                ]
+            }
+        }
+    });
+    std::fs::write(dir.join("models.json"), serde_json::to_string_pretty(&cfg)?)?;
+    upsert_env(env, "PI_CODING_AGENT_DIR", dir.display().to_string());
+    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when a Pi custom provider is cleared.
+pub fn clear_pi_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_pi_agent_dir(agent).display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "PI_CODING_AGENT_DIR" && v.trim() == managed)));
 }
 
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
