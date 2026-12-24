@@ -1028,6 +1028,12 @@ pub fn is_omp_agent_kind(agent: &str, source: Option<&str>) -> bool {
     agent_base(id) == "omp"
 }
 
+/// Whether `agent` (or a draft with `source`) is Hermes Agent (`hermes`) or a clone of it.
+pub fn is_hermes_agent_kind(agent: &str, source: Option<&str>) -> bool {
+    let id = source.unwrap_or(agent);
+    agent_base(id) == "hermes"
+}
+
 /// Dedicated per-agent `CODEX_HOME` directory managed by CodeAny for custom providers.
 pub fn managed_codex_home(agent: &str) -> PathBuf {
     agl::config::home().join("agents").join(agent)
@@ -1369,6 +1375,72 @@ pub fn apply_omp_custom_provider(
 pub fn clear_omp_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
     let managed = managed_omp_agent_dir(agent).display().to_string();
     env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "PI_CODING_AGENT_DIR" && v.trim() == managed)));
+}
+
+/// Dedicated per-agent `HERMES_HOME` directory managed by CodeAny for Hermes custom providers.
+pub fn managed_hermes_home(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent).join("hermes-home")
+}
+
+/// Read `(base_url, model, api_key)` from a Hermes agent's managed custom provider config, if any.
+pub fn hermes_custom_provider_config(
+    agent: &str,
+    env: &[(String, String)],
+) -> Option<(String, String, String)> {
+    let path = managed_hermes_home(agent).join("config.yaml");
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut base_url = String::new();
+    let mut model = String::new();
+    for line in text.lines().map(str::trim) {
+        if model.is_empty() {
+            if let Some(rest) = line.strip_prefix("default:") {
+                model = rest.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+            }
+        }
+        if base_url.is_empty() {
+            if let Some(rest) = line.strip_prefix("base_url:") {
+                base_url = rest.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+            }
+        }
+    }
+    let api_key = env
+        .iter()
+        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
+        return None;
+    }
+    Some((base_url, model, api_key))
+}
+
+/// Write an isolated `config.yaml` for a Hermes agent and wire `HERMES_HOME` + API key into `env`.
+pub fn apply_hermes_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_hermes_home(agent);
+    std::fs::create_dir_all(&dir)?;
+    let model_trimmed = model.trim();
+    let base_trimmed = base_url.trim();
+    let yaml = format!(
+        "model:\n  default: \"{}\"\n  provider: custom:custom\n  context_length: 64000\n\nproviders:\n  custom:\n    base_url: \"{}\"\n    key_env: {CUSTOM_PROVIDER_ENV_KEY}\n    transport: chat_completions\n",
+        toml_escape(model_trimmed),
+        toml_escape(base_trimmed),
+    );
+    std::fs::write(dir.join("config.yaml"), yaml)?;
+    upsert_env(env, "HERMES_HOME", dir.display().to_string());
+    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when a Hermes custom provider is cleared.
+pub fn clear_hermes_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_hermes_home(agent).display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "HERMES_HOME" && v.trim() == managed)));
 }
 
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
