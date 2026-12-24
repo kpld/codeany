@@ -1034,6 +1034,12 @@ pub fn is_hermes_agent_kind(agent: &str, source: Option<&str>) -> bool {
     agent_base(id) == "hermes"
 }
 
+/// Whether `agent` (or a draft with `source`) is OpenClaw (`openclaw`) or a clone of it.
+pub fn is_openclaw_agent_kind(agent: &str, source: Option<&str>) -> bool {
+    let id = source.unwrap_or(agent);
+    agent_base(id) == "openclaw"
+}
+
 /// Dedicated per-agent `CODEX_HOME` directory managed by CodeAny for custom providers.
 pub fn managed_codex_home(agent: &str) -> PathBuf {
     agl::config::home().join("agents").join(agent)
@@ -1427,6 +1433,90 @@ pub fn clear_hermes_custom_provider(agent: &str, env: &mut Vec<(String, String)>
             "OPENAI_BASE_URL" | "HERMES_INFERENCE_MODEL" | "OPENAI_API_KEY" | CUSTOM_PROVIDER_ENV_KEY
         ) || (k == "HERMES_HOME" && v.trim() == managed))
     });
+}
+
+/// Dedicated per-agent `OPENCLAW_HOME` directory managed by CodeAny for OpenClaw custom providers.
+pub fn managed_openclaw_home(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent).join("openclaw-home")
+}
+
+/// Read `(base_url, model, api_key)` from an OpenClaw agent's managed custom provider config, if any.
+pub fn openclaw_custom_provider_config(
+    agent: &str,
+    env: &[(String, String)],
+) -> Option<(String, String, String)> {
+    let path = managed_openclaw_home(agent).join("openclaw.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let val: Value = serde_json::from_str(&text).ok()?;
+    let base_url = val
+        .pointer("/models/providers/custom/baseUrl")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let model = val
+        .pointer("/models/providers/custom/models/0/id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let api_key = env
+        .iter()
+        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
+        return None;
+    }
+    Some((base_url, model, api_key))
+}
+
+/// Write an isolated `openclaw.json` for an OpenClaw agent and wire `OPENCLAW_HOME` + API key into `env`.
+pub fn apply_openclaw_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_openclaw_home(agent);
+    std::fs::create_dir_all(&dir)?;
+    let model_trimmed = model.trim();
+    let base_trimmed = base_url.trim();
+    let cfg = serde_json::json!({
+        "agents": {
+            "defaults": {
+                "model": {
+                    "primary": format!("custom/{model_trimmed}")
+                }
+            }
+        },
+        "models": {
+            "mode": "merge",
+            "providers": {
+                "custom": {
+                    "baseUrl": base_trimmed,
+                    "apiKey": format!("${{{CUSTOM_PROVIDER_ENV_KEY}}}"),
+                    "api": "openai-completions",
+                    "models": [
+                        {
+                            "id": model_trimmed,
+                            "name": model_trimmed,
+                            "input": ["text"]
+                        }
+                    ]
+                }
+            }
+        }
+    });
+    std::fs::write(dir.join("openclaw.json"), serde_json::to_string_pretty(&cfg)?)?;
+    upsert_env(env, "OPENCLAW_HOME", dir.display().to_string());
+    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when an OpenClaw custom provider is cleared.
+pub fn clear_openclaw_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_openclaw_home(agent).display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "OPENCLAW_HOME" && v.trim() == managed)));
 }
 
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
