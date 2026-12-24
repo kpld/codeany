@@ -1003,6 +1003,12 @@ pub fn is_claude_agent_kind(
     agent_protocol(id) == Some(agl::agents::Protocol::Claude) || agent_base(id) == "claude"
 }
 
+/// Whether `agent` (or a draft with `source`) is OpenCode (or a clone of it).
+pub fn is_opencode_agent_kind(agent: &str, source: Option<&str>) -> bool {
+    let id = source.unwrap_or(agent);
+    agent_base(id) == "opencode"
+}
+
 /// Dedicated per-agent `CODEX_HOME` directory managed by CodeAny for custom providers.
 pub fn managed_codex_home(agent: &str) -> PathBuf {
     agl::config::home().join("agents").join(agent)
@@ -1125,6 +1131,84 @@ pub fn clear_claude_custom_provider(agent: &str, env: &mut Vec<(String, String)>
         !(matches!(k.as_str(), "ANTHROPIC_BASE_URL" | "ANTHROPIC_MODEL" | "ANTHROPIC_AUTH_TOKEN")
             || (k == "CLAUDE_CONFIG_DIR" && v.trim() == managed))
     });
+}
+
+/// Dedicated per-agent `opencode.json` directory managed by CodeAny for custom providers.
+pub fn managed_opencode_config_dir(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent).join("opencode-config")
+}
+
+/// Read `(base_url, model, api_key)` from an OpenCode agent's managed custom provider config, if any.
+pub fn opencode_custom_provider_config(
+    agent: &str,
+    env: &[(String, String)],
+) -> Option<(String, String, String)> {
+    let path = managed_opencode_config_dir(agent).join("opencode.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let val: Value = serde_json::from_str(&text).ok()?;
+    let base_url = val
+        .pointer("/provider/custom/options/baseURL")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let model = val
+        .get("model")
+        .and_then(Value::as_str)
+        .map(|s| s.strip_prefix("custom/").unwrap_or(s).to_string())
+        .unwrap_or_default();
+    let api_key = env
+        .iter()
+        .find(|(k, _)| k == CUSTOM_PROVIDER_ENV_KEY)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    if base_url.is_empty() && model.is_empty() && api_key.is_empty() {
+        return None;
+    }
+    Some((base_url, model, api_key))
+}
+
+/// Write an isolated `opencode.json` for an OpenCode agent and wire `OPENCODE_CONFIG` + API key into `env`.
+pub fn apply_opencode_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_opencode_config_dir(agent);
+    std::fs::create_dir_all(&dir)?;
+    let model_trimmed = model.trim();
+    let base_trimmed = base_url.trim();
+    let cfg = serde_json::json!({
+        "$schema": "https://opencode.ai/config.json",
+        "model": format!("custom/{model_trimmed}"),
+        "provider": {
+            "custom": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "Custom",
+                "options": {
+                    "baseURL": base_trimmed,
+                    "apiKey": format!("{{env:{CUSTOM_PROVIDER_ENV_KEY}}}")
+                },
+                "models": {
+                    model_trimmed: {
+                        "name": model_trimmed
+                    }
+                }
+            }
+        }
+    });
+    let file = dir.join("opencode.json");
+    std::fs::write(&file, serde_json::to_string_pretty(&cfg)?)?;
+    upsert_env(env, "OPENCODE_CONFIG", file.display().to_string());
+    upsert_env(env, CUSTOM_PROVIDER_ENV_KEY, api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when an OpenCode custom provider is cleared.
+pub fn clear_opencode_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_opencode_config_dir(agent).join("opencode.json").display().to_string();
+    env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "OPENCODE_CONFIG" && v.trim() == managed)));
 }
 
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
