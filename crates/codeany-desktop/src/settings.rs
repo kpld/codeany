@@ -2162,6 +2162,8 @@ impl Settings {
                 crate::agl_bridge::opencode_custom_provider_config(agent, &env).unwrap_or_default()
             } else if crate::agl_bridge::is_pi_agent_kind(agent, None, None) {
                 crate::agl_bridge::pi_custom_provider_config(agent, &env).unwrap_or_default()
+            } else if crate::agl_bridge::is_omp_agent_kind(agent, None) {
+                crate::agl_bridge::omp_custom_provider_config(agent, &env).unwrap_or_default()
             } else {
                 Default::default()
             }
@@ -2400,12 +2402,14 @@ impl Settings {
             && crate::agl_bridge::is_opencode_agent_kind(&id, source.as_deref());
         let is_pi_kind = device.is_none()
             && crate::agl_bridge::is_pi_agent_kind(&id, source.as_deref(), new_protocol);
+        let is_omp_kind = device.is_none()
+            && crate::agl_bridge::is_omp_agent_kind(&id, source.as_deref());
         let p_url = editor.provider_url.read(cx).value().trim().to_string();
         let p_model = editor.provider_model.read(cx).value().trim().to_string();
         let p_key = editor.provider_key.read(cx).value().trim().to_string();
         let current_provider = (p_url.clone(), p_model.clone(), p_key.clone());
         let provider_changed = current_provider != editor.original_provider;
-        if (is_codex_kind || is_claude_kind || is_opencode_kind || is_pi_kind) && (provider_changed || (!p_url.is_empty() && source.is_some())) {
+        if (is_codex_kind || is_claude_kind || is_opencode_kind || is_pi_kind || is_omp_kind) && (provider_changed || (!p_url.is_empty() && source.is_some())) {
             let any_set = !p_url.is_empty() || !p_model.is_empty() || !p_key.is_empty();
             if any_set {
                 if p_url.is_empty() || p_model.is_empty() || p_key.is_empty() {
@@ -2431,6 +2435,12 @@ impl Settings {
                         cx.notify();
                         return;
                     }
+                } else if is_omp_kind {
+                    if let Err(err) = crate::agl_bridge::apply_omp_custom_provider(&id, &p_url, &p_model, &p_key, &mut env) {
+                        editor.error = Some(format!("{err:#}"));
+                        cx.notify();
+                        return;
+                    }
                 } else if let Err(err) = crate::agl_bridge::apply_claude_custom_provider(&id, &p_url, &p_model, &p_key, &mut env) {
                     editor.error = Some(format!("{err:#}"));
                     cx.notify();
@@ -2442,6 +2452,8 @@ impl Settings {
                 crate::agl_bridge::clear_opencode_custom_provider(&id, &mut env);
             } else if is_pi_kind {
                 crate::agl_bridge::clear_pi_custom_provider(&id, &mut env);
+            } else if is_omp_kind {
+                crate::agl_bridge::clear_omp_custom_provider(&id, &mut env);
             } else {
                 crate::agl_bridge::clear_claude_custom_provider(&id, &mut env);
             }
@@ -3399,7 +3411,8 @@ impl Settings {
                     && (crate::agl_bridge::is_codex_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)
                         || crate::agl_bridge::is_claude_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)
                         || crate::agl_bridge::is_opencode_agent_kind(agent, editor.source.as_deref())
-                        || crate::agl_bridge::is_pi_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)),
+                        || crate::agl_bridge::is_pi_agent_kind(agent, editor.source.as_deref(), editor.new_protocol)
+                        || crate::agl_bridge::is_omp_agent_kind(agent, editor.source.as_deref())),
                 |this| {
                     let is_codex = crate::agl_bridge::is_codex_agent_kind(
                         agent,
@@ -3415,13 +3428,17 @@ impl Settings {
                         editor.source.as_deref(),
                         editor.new_protocol,
                     );
+                    let is_omp = crate::agl_bridge::is_omp_agent_kind(
+                        agent,
+                        editor.source.as_deref(),
+                    );
                     let presets: [(&'static str, &'static str, &'static str); 3] = if is_codex {
                         [
                             ("Zhipu GLM", "https://open.bigmodel.cn/api/v1", "glm-4.7-flash"),
                             ("Xiaomi MiMo", "https://api.xiaomimimo.com/v1", "mimo-v2-flash"),
                             ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
                         ]
-                    } else if is_opencode || is_pi {
+                    } else if is_opencode || is_pi || is_omp {
                         [
                             ("Zhipu GLM", "https://open.bigmodel.cn/api/paas/v4", "glm-4.7-flash"),
                             ("Xiaomi MiMo", "https://api.xiaomimimo.com/v1", "mimo-v2-flash"),
