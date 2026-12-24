@@ -1091,6 +1091,42 @@ pub fn clear_codex_custom_provider(agent: &str, env: &mut Vec<(String, String)>)
     env.retain(|(k, v)| !(k == CUSTOM_PROVIDER_ENV_KEY || (k == "CODEX_HOME" && v.trim() == managed)));
 }
 
+/// Dedicated per-agent `CLAUDE_CONFIG_DIR` directory managed by CodeAny for custom providers.
+pub fn managed_claude_config_dir(agent: &str) -> PathBuf {
+    agl::config::home().join("agents").join(agent).join("claude-config")
+}
+
+/// Create an isolated `CLAUDE_CONFIG_DIR` with a clean `settings.json` so global
+/// `~/.claude/settings.json` cannot override the custom provider env vars.
+pub fn apply_claude_custom_provider(
+    agent: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+    env: &mut Vec<(String, String)>,
+) -> Result<()> {
+    let dir = managed_claude_config_dir(agent);
+    std::fs::create_dir_all(&dir)?;
+    let settings = dir.join("settings.json");
+    if !settings.exists() {
+        std::fs::write(&settings, "{}\n")?;
+    }
+    upsert_env(env, "CLAUDE_CONFIG_DIR", dir.display().to_string());
+    upsert_env(env, "ANTHROPIC_BASE_URL", base_url.trim().to_string());
+    upsert_env(env, "ANTHROPIC_MODEL", model.trim().to_string());
+    upsert_env(env, "ANTHROPIC_AUTH_TOKEN", api_key.trim().to_string());
+    Ok(())
+}
+
+/// Remove CodeAny-managed custom provider env vars when a Claude custom provider is cleared.
+pub fn clear_claude_custom_provider(agent: &str, env: &mut Vec<(String, String)>) {
+    let managed = managed_claude_config_dir(agent).display().to_string();
+    env.retain(|(k, v)| {
+        !(matches!(k.as_str(), "ANTHROPIC_BASE_URL" | "ANTHROPIC_MODEL" | "ANTHROPIC_AUTH_TOKEN")
+            || (k == "CLAUDE_CONFIG_DIR" && v.trim() == managed))
+    });
+}
+
 /// Whether Codex can safely run with an isolated `CODEX_HOME` without losing
 /// its login. Codex hashes `CODEX_HOME` into its OS keychain key when using
 /// keyring-only credentials; file-backed `auth.json` (the default) and API-key

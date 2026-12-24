@@ -2411,24 +2411,15 @@ impl Settings {
                         cx.notify();
                         return;
                     }
-                } else {
-                    let set_env = |list: &mut Vec<(String, String)>, k: &str, v: String| {
-                        if let Some((_, existing)) = list.iter_mut().find(|(ek, _)| ek == k) {
-                            *existing = v;
-                        } else {
-                            list.push((k.to_string(), v));
-                        }
-                    };
-                    set_env(&mut env, "ANTHROPIC_BASE_URL", p_url);
-                    set_env(&mut env, "ANTHROPIC_MODEL", p_model);
-                    set_env(&mut env, "ANTHROPIC_AUTH_TOKEN", p_key);
+                } else if let Err(err) = crate::agl_bridge::apply_claude_custom_provider(&id, &p_url, &p_model, &p_key, &mut env) {
+                    editor.error = Some(format!("{err:#}"));
+                    cx.notify();
+                    return;
                 }
             } else if is_codex_kind {
                 crate::agl_bridge::clear_codex_custom_provider(&id, &mut env);
             } else {
-                env.retain(|(k, _)| {
-                    !matches!(k.as_str(), "ANTHROPIC_BASE_URL" | "ANTHROPIC_MODEL" | "ANTHROPIC_AUTH_TOKEN")
-                });
+                crate::agl_bridge::clear_claude_custom_provider(&id, &mut env);
             }
         }
         let icon = std::mem::replace(&mut editor.icon, IconChoice::Keep);
