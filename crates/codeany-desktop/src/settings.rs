@@ -56,12 +56,12 @@ const FRAME_BORDER: Pixels = px(1.);
 const NAV_WIDTH: f32 = 220.;
 const CONTENT_PADDING: Pixels = px(28.);
 const CARD_PADDING: Rems = rems(1.);
-const REPO: &str = "https://github.com/thinkany-ai/codeany";
+const REPO: &str = "https://github.com/kpld/codeany";
 /// About-section destinations, like Termany's.
 const ABOUT_LINKS: &[(&str, &str)] = &[
     ("Website", "https://codeany.ai?utm_source=codeany_app&utm_medium=settings_about"),
     ("Source code", REPO),
-    ("Feedback", "https://github.com/thinkany-ai/codeany/issues"),
+    ("Feedback", "https://github.com/kpld/codeany/issues"),
 ];
 const THEME_CARD_MIN_WIDTH: Pixels = px(188.);
 const CARD_BORDER: Pixels = px(2.);
