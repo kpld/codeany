@@ -4,6 +4,7 @@ name: Fork Build (All Platforms)
 on:
   push:
     branches: [build/all-platforms]
+    tags: ["v*-fork.*"]
   workflow_dispatch:
     inputs:
       platform:
@@ -19,6 +20,11 @@ on:
           - windows-arm64
           - linux-x86_64
           - linux-arm64
+      release_tag:
+        description: "Optional tag name to publish a GitHub Release (e.g. v0.1.51-fork.2)"
+        required: false
+        default: ""
+        type: string
 
 env:
   CARGO_TERM_COLOR: always
@@ -27,7 +33,7 @@ env:
   PUSH_ONLY_PLATFORM: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   macos:
@@ -329,3 +335,28 @@ jobs:
             target/packages/*.deb
             target/packages/*.tar.gz
           if-no-files-found: error
+
+  release:
+    needs: [macos, windows, linux]
+    if: >-
+      success() &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+       (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List release assets
+        run: ls -lh dist/
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+          name: CodeAny ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+          files: dist/*
+          generate_release_notes: true
