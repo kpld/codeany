@@ -2849,6 +2849,7 @@ mod handoff_tests {
             usage: None,
             timing: None,
             text: None,
+            error_code: None,
         });
     }
 
@@ -3170,6 +3171,7 @@ mod context_tests {
             usage: Some(usage),
             timing: None,
             text: None,
+            error_code: None,
         });
     }
 
