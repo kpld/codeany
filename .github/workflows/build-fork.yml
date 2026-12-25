@@ -83,7 +83,7 @@ jobs:
       - name: Build imc sidecar
         if: steps.filter.outputs.run == 'true'
         env:
-          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REPO: https://github.com/kpld/imc.git
           IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
           GOARCH: ${{ matrix.goarch }}
         run: |
@@ -180,7 +180,7 @@ jobs:
         if: steps.filter.outputs.run == 'true'
         shell: pwsh
         env:
-          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REPO: https://github.com/kpld/imc.git
           IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
           GOARCH: ${{ matrix.goarch }}
         run: |
@@ -295,7 +295,7 @@ jobs:
       - name: Build imc sidecar
         if: steps.filter.outputs.run == 'true'
         env:
-          IMC_REPO: https://github.com/thinkany-ai/imc.git
+          IMC_REPO: https://github.com/kpld/imc.git
           IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
           GOARCH: ${{ matrix.goarch }}
         run: |
