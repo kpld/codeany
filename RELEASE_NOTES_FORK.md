@@ -1,4 +1,34 @@
-## CodeAny Fork Release（基于上游 `v0.1.51`）
+## CodeAny `0.1.52` (Fork Release, based on upstream `v0.1.51`)
+
+<details>
+<summary><b>English Release Notes</b></summary>
+
+### Features & Improvements
+- **Performance & memory presets (3 modes + custom)** (`perf-and-memory-settings`): Added **Power saver / Balanced / High performance** presets and custom tuning for agent idle timeout, max concurrent live agent processes, streaming render throttle interval, max cached chat thumbnail dimension (saves iGPU/GPU memory), and Markdown caching.
+- **Configurable chat content & composer width presets** (`configurable-chat-widths`, upstream PR #14): Adjust conversation content area and composer widths from Settings for comfortable reading and typing on wide screens.
+- **Show agent names under model picker left rail icons** (`model-picker-agent-labels`): Widened the left rail from `56px` to `88px` (outer picker `700px → 732px`), rendering a centered truncated label under each agent icon with a full-name tooltip on hover to easily tell cloned agents apart (e.g. `Claude-GLM`, `OpenCode-GLM`).
+- **Cross-platform system tray icon** (`system-tray`): Added `tray-icon 0.28` (`ksni` backend on Linux with no GTK dependency) and `QuitMode::Explicit`; Windows supports right-click menu ("Show CodeAny" / "Quit CodeAny"), left double-click to restore, and staying in tray when closing the main window with background mode enabled.
+- **Pure-UI zero-manual-config custom model providers**: Supported UI-only custom provider configuration (with Zhipu GLM / Xiaomi MiMo / DeepSeek presets) and automatic directory isolation or env-var injection across **Codex, Claude Code, OpenCode, Pi, OMP, Hermes, and OpenClaw** (`CLAUDE_CONFIG_DIR`, `OPENCODE_CONFIG`, `PI_CODING_AGENT_DIR`, `OPENCLAW_HOME`, etc.).
+- **Syntax highlighting** (`tree-sitter-languages`): Enabled `tree-sitter-languages` feature on `gpui-kit`.
+- **UI polish** (`ui-polish`): Unified dialog close button (`dialog_close_dot`), refined Usage panel header spacing, close dot placement, and tooltip.
+
+### Bug Fixes & Under-the-Hood Optimizations (incl. `kpld/agl`)
+- **Eliminated Windows console flash when probing agents** (`agl-no-flash-and-models-cli` / `kpld/agl` `00602c3`): Applied `CREATE_NO_WINDOW` to all Windows subprocess entrypoints (`probe_version_sync`, `run_capture_checked`, `base_command`, `kill_tree` `taskkill`, and `auth.rs` ACP login).
+- **Lightweight `models` CLI probe paths**: Added fast `models` subcommand probes for `antigravity` (`agy models`), `opencode` (`opencode models`), and `grok` (`grok models`) with `d.env` forwarding (automatically falling back to ACP if empty or failing).
+- **Fixed offline / delayed send failure state** (`fix-offline-send-failed`): Aligned `hub_view`'s `optimistic_pending` queue with backend `pending_prompts`.
+- **Windows `winget` → `npm` install fallback** (`windows-winget-npm-fallback`): Automatically falls back to `npm.cmd install -g` when `winget` is missing on Windows.
+
+### Packages (All 6 Platforms)
+- Includes: `macOS (x86_64 / arm64)`, `Windows (x64 / arm64 setup.exe & zip)`, `Linux (x86_64 / arm64 .deb & tar.gz)`.
+- **macOS unsigned note**: Fork builds are ad-hoc signed. On first launch, right-click → Open, or run:
+  ```bash
+  sudo xattr -dr com.apple.quarantine /Applications/CodeAny.app
+  ```
+
+</details>
+
+<details>
+<summary><b>中文更新说明</b></summary>
 
 ### 新增功能与体验改进
 - **性能与内存设置（三种预设 + 自定义）**（`perf-and-memory-settings`）：新增「**省电 / 均衡模式 / 高效模式**」三种预设及自定义项，可调节智能体空闲超时、最大并发活跃进程数、流式渲染刷新间隔、聊天图片缩略图最大边长（节省核显/GPU 显存）及 Markdown 缓存策略。
@@ -21,3 +51,5 @@
   ```bash
   sudo xattr -dr com.apple.quarantine /Applications/CodeAny.app
   ```
+
+</details>
