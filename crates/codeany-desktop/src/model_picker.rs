@@ -448,36 +448,62 @@ impl ModelPicker {
 
     fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let rail_button = |id: SharedString, selected: bool, child: AnyElement| {
+        const RAIL_W: f32 = 88.;
+        const BTN_W: f32 = 76.;
+        const FAV_SIZE: f32 = 30.;
+        let rail_button = |id: SharedString, selected: bool, label: String, icon: AnyElement| {
+            let tip: SharedString = label.clone().into();
             div()
                 .id(id)
                 .relative()
-                .size(px(40.))
+                .w(px(BTN_W))
+                .px(px(3.))
+                .py(px(6.))
                 // Kept full size; the rail scrolls when agents don't fit.
                 .flex_none()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap(px(3.))
                 .rounded_lg()
                 .cursor_pointer()
                 .when(selected, |this| this.bg(theme.list_active))
                 .when(!selected, |this| this.hover(|this| this.bg(theme.list_hover)))
-                .child(child)
+                .child(icon)
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .truncate()
+                        .text_center()
+                        .text_size(px(10.))
+                        .line_height(px(12.))
+                        .text_color(if selected {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        })
+                        .child(label),
+                )
                 .when(selected, |this| {
                     this.child(
                         div()
                             .absolute()
-                            .right(px(-8.))
-                            .top(px(10.))
+                            .right(px(-(RAIL_W - BTN_W) / 2.))
+                            .top(px(14.))
                             .w(px(3.))
                             .h(px(20.))
                             .rounded_full()
                             .bg(theme.primary),
                     )
                 })
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
         };
 
-        let divider = || div().flex_none().w(px(32.)).h(px(1.)).bg(theme.border);
+        let divider = || div().flex_none().w(px(56.)).h(px(1.)).bg(theme.border);
         // Favorites stay on top (aligned with the search & reasoning header rule)
         // and settings at the bottom; the agents between them scroll when they don't fit.
         let mut agents = div()
@@ -489,14 +515,20 @@ impl ModelPicker {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(8.));
+            .gap(px(4.));
         for agent in &self.agents {
             let id = agent.id.clone();
+            let label = if !agent.name.is_empty() {
+                agent.name.clone()
+            } else {
+                agent_name(&id)
+            };
             agents = agents.child(
                 rail_button(
                     format!("rail-{id}").into(),
                     self.tab == Tab::Agent(id.clone()),
-                    agent_icon(&id, px(24.), cx),
+                    label,
+                    agent_icon(&id, px(22.), cx),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select_tab(Tab::Agent(id.clone()), cx)
@@ -519,7 +551,7 @@ impl ModelPicker {
                 div()
                     .id("rail-favorites")
                     .relative()
-                    .size(px(30.))
+                    .size(px(FAV_SIZE))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -537,7 +569,7 @@ impl ModelPicker {
                         this.child(
                             div()
                                 .absolute()
-                                .right(px(-13.))
+                                .right(px(-(RAIL_W - FAV_SIZE) / 2.))
                                 .top(px(5.))
                                 .w(px(3.))
                                 .h(px(20.))
@@ -549,7 +581,7 @@ impl ModelPicker {
             );
         div()
             .id("model-picker-rail")
-            .w(px(56.))
+            .w(px(RAIL_W))
             .flex_none()
             .h_full()
             .pb_2()
@@ -1182,7 +1214,7 @@ impl Render for ModelPicker {
             .on_action(cx.listener(|this, _: &Pick8, _, cx| this.pick(7, cx)))
             .on_action(cx.listener(|this, _: &Pick9, _, cx| this.pick(8, cx)))
             .relative()
-            .w(px(700.))
+            .w(px(732.))
             .h(if runner_bar.is_some() { px(440.) } else { px(400.) })
             .flex()
             .flex_col()
