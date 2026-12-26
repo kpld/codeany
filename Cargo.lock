@@ -136,6 +136,7 @@ dependencies = [
 [[package]]
 name = "agc-core"
 version = "0.1.0"
+source = "git+https://github.com/kpld/agc?rev=55d6072#55d6072549aa8696d7c75db2f2443fe2c92006f5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -150,6 +151,7 @@ dependencies = [
 [[package]]
 name = "agl"
 version = "0.3.31"
+source = "git+https://github.com/kpld/agl?rev=00602c3#00602c332326d8b6a07ae35bdab2233a9cab441e"
 dependencies = [
  "anyhow",
  "axum",
@@ -5229,6 +5231,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "nex"
 version = "0.1.0"
+source = "git+https://github.com/kpld/nex?rev=12ea252#12ea2524a7ff3d59fce2b73324c818e22f20f674"
 dependencies = [
  "anyhow",
  "clap",
@@ -5248,6 +5251,7 @@ dependencies = [
 [[package]]
 name = "nex-proto"
 version = "0.1.0"
+source = "git+https://github.com/kpld/nex?rev=12ea252#12ea2524a7ff3d59fce2b73324c818e22f20f674"
 dependencies = [
  "serde",
 ]
