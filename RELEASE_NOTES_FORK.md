@@ -1,9 +1,14 @@
-## CodeAny `0.1.52` (Fork Release, based on upstream `v0.1.51`)
+## CodeAny `0.1.53` (Fork Release, based on upstream `v0.1.51`)
 
 <details>
 <summary><b>English Release Notes</b></summary>
 
-### Features & Improvements
+### New in `0.1.53`
+- **Reduce animations option to slash idle/streaming CPU** (`reduce-animations`): Added a **Reduce animations** toggle under *Settings → Performance & memory* (enabled automatically in **Power saver** preset). Replaces all infinite `.repeat()` animations (`chat-tab-spin`, `thread-status-pulse`, `install-update-pulse`, `install-update-nudge`) and all 7 `Spinner::new()` instances with static indicators to stop GPUI from repainting the entire window every frame (significantly lowering CPU & macOS WindowServer usage).
+- **Hide console window when spawning headless browser host on Windows** (`browser-host-no-window`, upstream PR #10): Added `CREATE_NO_WINDOW` in `browser_host::ensure_chromium`.
+- **Self-hosted fork dependencies**: Switched `agl`, `agc-core`, `nex`/`nex-proto`, and `imc` CI builds to `kpld/*` forks; fixed `codeany-core` test structs for `agl v0.3.31` (`auth_actions` / `error_code`); raised macOS CI timeout to `60m`.
+
+### Earlier Fork Features & Fixes (included from `0.1.52`)
 - **Performance & memory presets (3 modes + custom)** (`perf-and-memory-settings`): Added **Power saver / Balanced / High performance** presets and custom tuning for agent idle timeout, max concurrent live agent processes, streaming render throttle interval, max cached chat thumbnail dimension (saves iGPU/GPU memory), and Markdown caching.
 - **Configurable chat content & composer width presets** (`configurable-chat-widths`, upstream PR #14): Adjust conversation content area and composer widths from Settings for comfortable reading and typing on wide screens.
 - **Show agent names under model picker left rail icons** (`model-picker-agent-labels`): Widened the left rail from `56px` to `88px` (outer picker `700px → 732px`), rendering a centered truncated label under each agent icon with a full-name tooltip on hover to easily tell cloned agents apart (e.g. `Claude-GLM`, `OpenCode-GLM`).
@@ -30,7 +35,12 @@
 <details>
 <summary><b>中文更新说明</b></summary>
 
-### 新增功能与体验改进
+### `0.1.53` 新增与修复
+- **新增「减少动画效果」开关，大幅降低 CPU 占用**（`reduce-animations`）：在「设置 → 性能与内存」中新增开关，**省电模式默认开启**。开启后将全部无限 `.repeat()` 动画（`chat-tab-spin`、`thread-status-pulse`、`install-update-pulse`、`install-update-nudge`）和 7 处 `Spinner::new()` 替换为静态图标/圆点，防止 GPUI 每帧整窗重绘（显著降低对话和常驻时的 CPU 与 macOS `WindowServer` 占用）。
+- **修复 Windows 启动 headless 浏览器弹黑窗**（`browser-host-no-window`，上游 PR #10）：为 `browser_host::ensure_chromium` 补上 `CREATE_NO_WINDOW`。
+- **依赖全部切换至 `kpld/*` fork**（`agl`、`agc-core`、`nex`、`imc`），同步修复 `codeany-core` 测试代码兼容 `agl v0.3.31`（补齐 `auth_actions` / `error_code`），并将 macOS CI 超时放宽至 `60` 分钟。
+
+### 此前 `0.1.52` 已包含的补丁
 - **性能与内存设置（三种预设 + 自定义）**（`perf-and-memory-settings`）：新增「**省电 / 均衡模式 / 高效模式**」三种预设及自定义项，可调节智能体空闲超时、最大并发活跃进程数、流式渲染刷新间隔、聊天图片缩略图最大边长（节省核显/GPU 显存）及 Markdown 缓存策略。
 - **可配置对话内容区与输入框宽度预设**（`configurable-chat-widths`，上游 PR #14）：支持在设置中调整会话内容区与底部输入框宽度，宽屏阅读与输入更舒适。
 - **模型选择器左侧显示智能体名称**（`model-picker-agent-labels`）：左侧边栏宽度从 `56px` 扩至 `88px`（外框同步 `700px → 732px`），每个智能体在图标下方居中单行截断显示名称，悬停显示完整名称 Tooltip，方便区分复刻智能体（如 `Claude-GLM`、`OpenCode-GLM` 等）。
