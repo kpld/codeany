@@ -113,3 +113,4 @@ opt-level = 1
 
 [profile.release]
 strip = true
+trim-paths = "object"
