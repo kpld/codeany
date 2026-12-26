@@ -2224,6 +2224,7 @@ impl Workspace {
 
     fn render_update_button(&self, version: String, rounded: Pixels, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let reduce_anim = crate::style::reduce_animations(cx);
         let size = crate::style::size::icon_pixels(cx);
         let badge = size + px(5.);
         let icon_size = size * 0.72;
@@ -2239,11 +2240,12 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(
-                        div()
-                            .absolute()
-                            .rounded_full()
-                            .with_animation(
+                    .child({
+                        let ring = div().absolute().rounded_full();
+                        if reduce_anim {
+                            ring.into_any_element()
+                        } else {
+                            ring.with_animation(
                                 "install-update-pulse",
                                 Animation::new(std::time::Duration::from_millis(2200)).repeat(),
                                 move |ring, delta| {
@@ -2252,8 +2254,10 @@ impl Workspace {
                                     let ring_size = badge + px(6. * ease);
                                     ring.size(ring_size).bg(fg.opacity((1.0 - ease) * 0.30))
                                 },
-                            ),
-                    )
+                            )
+                            .into_any_element()
+                        }
+                    })
                     .child(
                         div()
                             .relative()
@@ -2263,25 +2267,31 @@ impl Workspace {
                             .justify_center()
                             .rounded_full()
                             .bg(fg)
-                            .child(
-                                div()
+                            .child({
+                                let inner = div()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(Icon::new(IconName::Download).size(icon_size).text_color(bg))
-                                    .with_animation(
-                                        "install-update-nudge",
-                                        Animation::new(std::time::Duration::from_millis(2200)).repeat(),
-                                        |el, delta| {
-                                            let nudge = if delta < 0.45 {
-                                                ((delta / 0.45) * std::f32::consts::PI).sin() * 1.4
-                                            } else {
-                                                0.0
-                                            };
-                                            el.mt(px(nudge))
-                                        },
-                                    ),
-                            ),
+                                    .child(Icon::new(IconName::Download).size(icon_size).text_color(bg));
+                                if reduce_anim {
+                                    inner.into_any_element()
+                                } else {
+                                    inner
+                                        .with_animation(
+                                            "install-update-nudge",
+                                            Animation::new(std::time::Duration::from_millis(2200)).repeat(),
+                                            |el, delta| {
+                                                let nudge = if delta < 0.45 {
+                                                    ((delta / 0.45) * std::f32::consts::PI).sin() * 1.4
+                                                } else {
+                                                    0.0
+                                                };
+                                                el.mt(px(nudge))
+                                            },
+                                        )
+                                        .into_any_element()
+                                }
+                            }),
                     ),
             )
             .on_click(|_, _, cx| crate::updater::check(cx))
@@ -2726,15 +2736,21 @@ impl Workspace {
                 let icon = match &tab.icon {
                     ChatTabIcon::Bot { id, avatar } => chat_avatar(crate::bots::avatar(avatar, id, avatar_size, cx).into_any_element()),
                     ChatTabIcon::Group(id) => chat_avatar(self.agent_panel.read(cx).render_group_avatar(*id, avatar_size, cx)),
-                    ChatTabIcon::Agent(_) if tab.running => Icon::new(IconName::LoaderCircle)
-                        .size(ICON)
-                        .text_color(theme.primary)
-                        .with_animation(
-                            ("chat-tab-spin", ix),
-                            Animation::new(std::time::Duration::from_secs(1)).repeat(),
-                            |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
-                        )
-                        .into_any_element(),
+                    ChatTabIcon::Agent(_) if tab.running => {
+                        let icon = Icon::new(IconName::LoaderCircle)
+                            .size(ICON)
+                            .text_color(theme.primary);
+                        if crate::style::reduce_animations(cx) {
+                            icon.into_any_element()
+                        } else {
+                            icon.with_animation(
+                                ("chat-tab-spin", ix),
+                                Animation::new(std::time::Duration::from_secs(1)).repeat(),
+                                |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
+                            )
+                            .into_any_element()
+                        }
+                    }
                     ChatTabIcon::Agent(agent) => crate::agent_icons::agent_icon(agent, icon_size, cx),
                     ChatTabIcon::New => Icon::new(IconName::MessageCirclePlus).size(TAB_ACTION_ICON).into_any_element(),
                     ChatTabIcon::Terminal(tid) => {

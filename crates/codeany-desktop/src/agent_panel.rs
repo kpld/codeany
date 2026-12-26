@@ -22,7 +22,6 @@ use gpui_kit::component::{
     popover::Popover,
     Disableable as _,
     shimmer::ShimmerText,
-    spinner::Spinner,
     text::{RenderedText, TextView, TextViewState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -3185,7 +3184,7 @@ impl AgentPanel {
                                 .child(tf("· {n} failed", &[("n", failed.to_string())])),
                         )
                     })
-                    .when(running, |this| this.child(Spinner::new().with_size(crate::style::size::icon_pixels(cx))))
+                    .when(running, |this| this.child(crate::style::spinner(crate::style::size::icon_pixels(cx), None, cx)))
                     .child(
                         Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight })
                             .size(ICON)
@@ -7177,7 +7176,7 @@ impl AgentPanel {
                                 )
                             })
                             .when(streaming, |this| {
-                                this.child(Spinner::new().with_size(crate::style::size::icon_pixels(cx)))
+                                this.child(crate::style::spinner(crate::style::size::icon_pixels(cx), None, cx))
                             })
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle_expanded(key, cx))),
                     )
@@ -7293,7 +7292,7 @@ impl AgentPanel {
                                         .text_color(theme.muted_foreground.opacity(0.7)),
                                 )
                             })
-                            .when(running, |this| this.child(Spinner::new().with_size(crate::style::size::icon_pixels(cx))))
+                            .when(running, |this| this.child(crate::style::spinner(crate::style::size::icon_pixels(cx), None, cx)))
                             .when(*status == ToolStatus::Failed, |this| {
                                 // A command that exits non-zero is usually an
                                 // agent looking around (`git status` outside a
@@ -8916,7 +8915,7 @@ impl AgentPanel {
         let expanded = self.tasks_expanded;
         let status_icon = |task: &agl::protocol::BackgroundTask| -> AnyElement {
             match task.status.as_str() {
-                "running" => Spinner::new().with_size(px(12.)).color(theme.primary).into_any_element(),
+                "running" => crate::style::spinner(px(12.), Some(theme.primary), cx),
                 "completed" => Icon::new(IconName::CircleCheck).size(ICON).text_color(theme.success).into_any_element(),
                 "failed" => Icon::new(IconName::CircleAlert).size(ICON).text_color(theme.danger).into_any_element(),
                 _ => Icon::new(IconName::X).size(ICON).text_color(theme.muted_foreground).into_any_element(),
@@ -8932,7 +8931,7 @@ impl AgentPanel {
             .cursor_pointer()
             .text_size(TEXT)
             .child(if running > 0 {
-                Spinner::new().with_size(px(12.)).color(theme.primary).into_any_element()
+                crate::style::spinner(px(12.), Some(theme.primary), cx)
             } else if failed {
                 Icon::new(IconName::CircleAlert).size(ICON).text_color(theme.danger).into_any_element()
             } else {
@@ -9053,11 +9052,11 @@ impl AgentPanel {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    Spinner::new()
-                        .with_size(crate::style::size::icon_pixels(cx))
-                        .color(theme.muted_foreground),
-                )
+                .child(crate::style::spinner(
+                    crate::style::size::icon_pixels(cx),
+                    Some(theme.muted_foreground),
+                    cx,
+                ))
                 .into_any_element(),
         };
 
@@ -11865,7 +11864,7 @@ fn render_status_dot(status: ThreadStatus, id: u64, cx: &App) -> AnyElement {
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == ThreadStatus::Working {
+    if status == ThreadStatus::Working && !crate::style::reduce_animations(cx) {
         dot.with_animation(
             ("thread-status-pulse", id),
             Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)),
@@ -11967,7 +11966,11 @@ fn render_working(cx: &App) -> AnyElement {
         .gap(layout::SPACE_1)
         .text_size(TEXT)
         .text_color(theme.primary)
-        .child(Spinner::new().with_size(crate::style::size::icon_pixels(cx)).color(theme.primary))
+        .child(crate::style::spinner(
+            crate::style::size::icon_pixels(cx),
+            Some(theme.primary),
+            cx,
+        ))
         .child(t("Working"))
         .into_any_element()
 }

@@ -110,6 +110,31 @@ pub fn stream_throttle_ms(cx: &App) -> u64 {
     typography(cx).stream_throttle_ms
 }
 
+pub fn reduce_animations(cx: &App) -> bool {
+    typography(cx).reduce_animations
+}
+
+/// Renders a spinner when animations are enabled, or a static icon when
+/// `reduce_animations` is turned on (prevents GPUI from repainting the entire
+/// window every frame).
+pub fn spinner(size: Pixels, color: Option<Hsla>, cx: &App) -> AnyElement {
+    use gpui_kit::assets::IconName;
+    use gpui_kit::component::{Icon, Sizable as _, spinner::Spinner};
+    if reduce_animations(cx) {
+        let icon = Icon::new(IconName::LoaderCircle).size(size);
+        match color {
+            Some(c) => icon.text_color(c).into_any_element(),
+            None => icon.into_any_element(),
+        }
+    } else {
+        let s = Spinner::new().with_size(size);
+        match color {
+            Some(c) => s.color(c).into_any_element(),
+            None => s.into_any_element(),
+        }
+    }
+}
+
 pub fn thumbnail_max_px() -> u32 {
     THUMBNAIL_MAX_PX.load(std::sync::atomic::Ordering::Relaxed)
 }

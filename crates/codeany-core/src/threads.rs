@@ -2587,6 +2587,8 @@ pub struct Typography {
     pub stream_throttle_ms: u64,
     #[serde(default = "default_thumbnail_max_px")]
     pub thumbnail_max_px: u32,
+    #[serde(default)]
+    pub reduce_animations: bool,
 }
 
 impl Default for Typography {
@@ -2598,6 +2600,7 @@ impl Default for Typography {
             composer_width: WidthPreset::Default,
             stream_throttle_ms: default_stream_throttle_ms(),
             thumbnail_max_px: default_thumbnail_max_px(),
+            reduce_animations: false,
         }
     }
 }

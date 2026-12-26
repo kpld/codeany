@@ -1556,7 +1556,8 @@ impl Settings {
             && cfg.stall_timeout_secs == 60
             && cfg.turn_timeout_secs == 900
             && typography.stream_throttle_ms == 100
-            && typography.thumbnail_max_px == 480;
+            && typography.thumbnail_max_px == 480
+            && typography.reduce_animations;
         let is_balanced = cfg.idle_timeout_secs == defaults.idle_timeout_secs
             && cfg.max_live == defaults.max_live
             && cfg.history_limit == defaults.history_limit
@@ -1567,7 +1568,8 @@ impl Settings {
             && cfg.stall_timeout_secs == defaults.stall_timeout_secs
             && cfg.turn_timeout_secs == defaults.turn_timeout_secs
             && typography.stream_throttle_ms == 50
-            && typography.thumbnail_max_px == 720;
+            && typography.thumbnail_max_px == 720
+            && !typography.reduce_animations;
         let is_high_perf = cfg.idle_timeout_secs == 1800
             && cfg.max_live == 8
             && cfg.history_limit == 2000
@@ -1578,7 +1580,8 @@ impl Settings {
             && cfg.stall_timeout_secs == 300
             && cfg.turn_timeout_secs == 0
             && typography.stream_throttle_ms == 0
-            && typography.thumbnail_max_px == 0;
+            && typography.thumbnail_max_px == 0
+            && !typography.reduce_animations;
         let is_custom = !is_power_saver && !is_balanced && !is_high_perf;
 
         let low_mem_panel = self.agent_panel.clone();
@@ -1603,6 +1606,7 @@ impl Settings {
                 let mut typo = style::typography(cx);
                 typo.stream_throttle_ms = 100;
                 typo.thumbnail_max_px = 480;
+                typo.reduce_animations = true;
                 low_mem_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
                 settings_low.update(cx, |_, cx| cx.notify()).ok();
             });
@@ -1630,6 +1634,7 @@ impl Settings {
                 let mut typo = style::typography(cx);
                 typo.stream_throttle_ms = 50;
                 typo.thumbnail_max_px = 720;
+                typo.reduce_animations = false;
                 reset_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
                 settings_reset.update(cx, |_, cx| cx.notify()).ok();
             });
@@ -1656,8 +1661,20 @@ impl Settings {
                 let mut typo = style::typography(cx);
                 typo.stream_throttle_ms = 0;
                 typo.thumbnail_max_px = 0;
+                typo.reduce_animations = false;
                 high_perf_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
                 settings_high.update(cx, |_, cx| cx.notify()).ok();
+            });
+
+        let reduce_anim_panel = self.agent_panel.clone();
+        let settings_reduce_anim = cx.entity().downgrade();
+        let reduce_anim_ctrl = Switch::new("perf-reduce-animations")
+            .checked(typography.reduce_animations)
+            .on_click(move |enabled: &bool, _, cx| {
+                let mut typo = style::typography(cx);
+                typo.reduce_animations = *enabled;
+                reduce_anim_panel.update(cx, |p, cx| p.set_typography(typo, cx)).ok();
+                settings_reduce_anim.update(cx, |_, cx| cx.notify()).ok();
             });
 
         let quit_btn = Button::new("perf-quit-completely")
@@ -1688,6 +1705,12 @@ impl Settings {
                         )
                     }),
             )
+            .child(Self::row(
+                "Reduce animations",
+                Some(t("Replace infinite spinners and pulse animations with static indicators to lower CPU usage.").into()),
+                reduce_anim_ctrl.into_any_element(),
+                cx,
+            ))
             .child(Self::row(
                 "Stream refresh interval",
                 Some(t("Throttle markdown reparsing during streaming replies. Applies immediately.").into()),
