@@ -79,6 +79,8 @@ pub static SHORTCUTS: &[Shortcut] = &[
     shortcut!("new-thread", "New thread", Workspace, WS, ["cmd-n"], crate::NewThread),
     shortcut!("new-window", "New window", General, None, ["cmd-shift-n"], crate::NewWindow),
     shortcut!("minimize", "Minimize window", General, None, ["cmd-m"], crate::Minimize),
+    #[cfg(target_os = "macos")]
+    shortcut!("hide", "Hide CodeAny", General, None, ["cmd-h"], crate::Hide),
     shortcut!("search", "Search", Workspace, WS, ["cmd-k"], crate::Search),
     shortcut!("open-editor", "Switch Agent / Editor", Workspace, WS, ["cmd-e"], crate::OpenEditor),
     shortcut!("surfaces", "Surfaces", Workspace, WS, ["cmd-alt-t"], crate::OpenSurface),

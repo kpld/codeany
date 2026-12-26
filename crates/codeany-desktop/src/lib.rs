@@ -482,6 +482,7 @@ actions!(
         QuitCompletely,
         NewWindow,
         Minimize,
+        Hide,
         OpenFolder,
         Save,
         CloseTab,
@@ -529,6 +530,11 @@ pub fn set_app_menus(cx: &mut App) {
         app_menu.push(MenuItem::action(t("Check for Updates…"), CheckForUpdates));
     }
     app_menu.push(MenuItem::separator());
+    #[cfg(target_os = "macos")]
+    {
+        app_menu.push(MenuItem::action(t("Hide CodeAny"), Hide));
+        app_menu.push(MenuItem::separator());
+    }
     if background::enabled() {
         app_menu.push(MenuItem::action(t("Quit CodeAny"), Quit));
         app_menu.push(MenuItem::action(t("Quit CodeAny Completely"), QuitCompletely));
@@ -711,6 +717,8 @@ pub fn run_app() {
                 window.update(cx, |_, window, _| window.minimize_window()).ok();
             }
         });
+        #[cfg(target_os = "macos")]
+        cx.on_action(|_: &Hide, cx| cx.hide());
 
         let restore = hub::hub(cx).read(cx).shared().borrow().windows_to_restore();
         let mut restore = restore.into_iter();

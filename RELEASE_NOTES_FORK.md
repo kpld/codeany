@@ -6,6 +6,7 @@
 ### New in `0.1.53`
 - **Reduce animations option to slash idle/streaming CPU** (`reduce-animations`): Added a **Reduce animations** toggle under *Settings → Performance & memory* (enabled automatically in **Power saver** preset). Replaces all infinite `.repeat()` animations (`chat-tab-spin`, `thread-status-pulse`, `install-update-pulse`, `install-update-nudge`) and all 7 `Spinner::new()` instances with static indicators to stop GPUI from repainting the entire window every frame (significantly lowering CPU & macOS WindowServer usage).
 - **Hide console window when spawning headless browser host on Windows** (`browser-host-no-window`, upstream PR #10): Added `CREATE_NO_WINDOW` in `browser_host::ensure_chromium`.
+- **macOS `⌘H` Hide CodeAny shortcut** (`macos-cmd-h-hide`): Added the standard `Hide CodeAny` menu item and `cmd-h` keybinding on macOS calling `cx.hide()`.
 - **Self-hosted fork dependencies**: Switched `agl`, `agc-core`, `nex`/`nex-proto`, and `imc` CI builds to `kpld/*` forks; fixed `codeany-core` test structs for `agl v0.3.31` (`auth_actions` / `error_code`); raised macOS CI timeout to `60m`.
 
 ### Earlier Fork Features & Fixes (included from `0.1.52`)
@@ -38,6 +39,7 @@
 ### `0.1.53` 新增与修复
 - **新增「减少动画效果」开关，大幅降低 CPU 占用**（`reduce-animations`）：在「设置 → 性能与内存」中新增开关，**省电模式默认开启**。开启后将全部无限 `.repeat()` 动画（`chat-tab-spin`、`thread-status-pulse`、`install-update-pulse`、`install-update-nudge`）和 7 处 `Spinner::new()` 替换为静态图标/圆点，防止 GPUI 每帧整窗重绘（显著降低对话和常驻时的 CPU 与 macOS `WindowServer` 占用）。
 - **修复 Windows 启动 headless 浏览器弹黑窗**（`browser-host-no-window`，上游 PR #10）：为 `browser_host::ensure_chromium` 补上 `CREATE_NO_WINDOW`。
+- **补齐 macOS `⌘H` 隐藏到后台快捷键**（`macos-cmd-h-hide`）：在 `CodeAny` 应用菜单新增「隐藏 CodeAny」并绑定 `cmd-h` 调用 `cx.hide()`。
 - **依赖全部切换至 `kpld/*` fork**（`agl`、`agc-core`、`nex`、`imc`），同步修复 `codeany-core` 测试代码兼容 `agl v0.3.31`（补齐 `auth_actions` / `error_code`），并将 macOS CI 超时放宽至 `60` 分钟。
 
 ### 此前 `0.1.52` 已包含的补丁
