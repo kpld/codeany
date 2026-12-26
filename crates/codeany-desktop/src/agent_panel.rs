@@ -5475,7 +5475,11 @@ impl AgentPanel {
                             .whitespace_nowrap()
                             .text_size(TEXT)
                             .text_color(cx.theme().muted_foreground)
-                            .child(ShimmerText::new(status).id("working")),
+                            .child(if crate::style::reduce_animations(cx) {
+                                div().child(status).into_any_element()
+                            } else {
+                                ShimmerText::new(status).id("working").into_any_element()
+                            }),
                     )
                     .into_any_element();
             }

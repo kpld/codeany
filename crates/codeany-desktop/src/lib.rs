@@ -71,7 +71,15 @@ pub mod bots {
 
         const TILT_STEPS: [i8; 7] = [-12, -8, -4, 0, 4, 8, 12];
 
-        let animated: AnyElement = if let Some((shape, color)) = mascot {
+        let reduce_anim = crate::style::reduce_animations(cx);
+        let animated: AnyElement = if reduce_anim {
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(avatar(face, seed, size, cx))
+                .into_any_element()
+        } else if let Some((shape, color)) = mascot {
             div()
                 .flex()
                 .items_center()

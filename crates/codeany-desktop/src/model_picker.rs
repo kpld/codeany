@@ -10,7 +10,6 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
-    spinner::Spinner,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1132,7 +1131,7 @@ impl Render for ModelPicker {
                     .py_8()
                     .flex()
                     .justify_center()
-                    .child(Spinner::new().small())
+                    .child(crate::style::spinner(px(14.), None, cx))
                     .into_any_element(),
                 (Some(Some(err)), false, Tab::Agent(agent)) => self.render_failure(agent, err, cx),
                 (Some(Some(err)), false, _) => empty(err.clone()).into_any_element(),

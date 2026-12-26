@@ -6,9 +6,8 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _,
+    ActiveTheme as _, Icon,
     button::{Button, ButtonVariants as _},
-    spinner::Spinner,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -508,7 +507,7 @@ impl ThreadMapSurface {
                     .px(px(8.))
                     .gap(px(4.))
                     .child(if self.refining {
-                        Spinner::new().xsmall().into_any_element()
+                        crate::style::spinner(px(12.), None, cx)
                     } else {
                         Icon::new(IconName::Brain)
                             .size(px(13.))
@@ -950,7 +949,7 @@ impl ThreadMapSurface {
                                         }),
                                 )
                                 .child(match node.status {
-                                    NodeStatus::Active => Spinner::new().xsmall().into_any_element(),
+                                    NodeStatus::Active => crate::style::spinner(px(12.), None, cx),
                                     NodeStatus::Error => Icon::new(IconName::CircleAlert)
                                         .size(px(13.))
                                         .text_color(theme.danger)

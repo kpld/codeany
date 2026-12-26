@@ -701,7 +701,7 @@ fn render_group_status_dot(status: Option<&'static str>, ix: usize, cx: &App) ->
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == Some("working") {
+    if status == Some("working") && !crate::style::reduce_animations(cx) {
         dot.with_animation(
             ("terminal-page-status-dot-pulse", ix),
             Animation::new(Duration::from_millis(1200))
@@ -723,7 +723,7 @@ fn render_status_dot(status: Option<&'static str>, ix: usize, cx: &App) -> AnyEl
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == Some("working") {
+    if status == Some("working") && !crate::style::reduce_animations(cx) {
         dot.with_animation(
             ("terminal-status-dot-pulse", ix),
             Animation::new(Duration::from_millis(1200))

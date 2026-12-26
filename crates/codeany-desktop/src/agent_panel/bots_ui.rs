@@ -1480,7 +1480,13 @@ impl AgentPanel {
             .truncate()
             .text_size(TEXT)
             .text_color(theme.muted_foreground)
-            .child(ShimmerText::new(step_label).id(SharedString::from(format!("typing-{}", bot.id))));
+            .child(if crate::style::reduce_animations(cx) {
+                div().child(step_label).into_any_element()
+            } else {
+                ShimmerText::new(step_label)
+                    .id(SharedString::from(format!("typing-{}", bot.id)))
+                    .into_any_element()
+            });
         let status = div().max_w(relative(0.84)).py(px(2.));
         let (sender, status) = if is_group {
             (Some(bot_sender_identity(avatar, bot.name.clone(), cx)), status.child(step))

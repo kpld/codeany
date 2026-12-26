@@ -9,7 +9,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _,
     button::{Button, ButtonVariants as _},
-    spinner::Spinner,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -232,7 +231,7 @@ impl PrSurface {
                     .size(ICON)
                     .text_color(theme.muted_foreground)
                     .into_any_element(),
-                _ => Spinner::new().xsmall().into_any_element(),
+                _ => crate::style::spinner(px(12.), None, cx),
             };
             div()
                 .h(px(28.))
@@ -406,7 +405,7 @@ impl Render for PrSurface {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(Spinner::new())
+                .child(crate::style::spinner(px(16.), None, cx))
                 .into_any_element(),
             State::Failed(err) => empty_state(err.clone(), cx).into_any_element(),
             State::None { branch } => div()
