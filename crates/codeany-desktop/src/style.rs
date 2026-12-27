@@ -114,18 +114,67 @@ pub fn reduce_animations(cx: &App) -> bool {
     typography(cx).reduce_animations
 }
 
-/// Renders a spinner when animations are enabled, or a static icon when
-/// `reduce_animations` is turned on (prevents GPUI from repainting the entire
-/// window every frame).
+static HEARTBEAT_TICK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static HEARTBEAT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static HEARTBEAT_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Starts the single low-frequency (~1.67 Hz) on-demand heartbeat timer used
+/// when `reduce_animations` is enabled. Performs zero window refreshes while
+/// no active indicator requests a tick.
+pub fn start_heartbeat(cx: &mut App) {
+    if HEARTBEAT_STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    cx.spawn(async |cx| loop {
+        cx.background_executor().timer(HEARTBEAT_INTERVAL).await;
+        if !HEARTBEAT_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            continue;
+        }
+        cx.update(|cx| {
+            if !reduce_animations(cx) {
+                return;
+            }
+            let next = HEARTBEAT_TICK.load(std::sync::atomic::Ordering::Relaxed).wrapping_add(1) % 4;
+            HEARTBEAT_TICK.store(next, std::sync::atomic::Ordering::Relaxed);
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Returns the current 0..4 low-frequency heartbeat tick and marks the timer
+/// as needed for one more refresh after `HEARTBEAT_INTERVAL`.
+pub fn heartbeat_tick() -> u8 {
+    HEARTBEAT_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
+    HEARTBEAT_TICK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Trailing dots (`""`, `"."`, `".."`, `"..."`) driven by `heartbeat_tick()`.
+pub fn heartbeat_dots() -> &'static str {
+    match heartbeat_tick() % 4 {
+        0 => "",
+        1 => ".",
+        2 => "..",
+        _ => "...",
+    }
+}
+
+/// Renders a spinner when animations are enabled, or a low-frequency 90°-step
+/// rotating icon (~1.67 Hz) when `reduce_animations` is turned on (avoids
+/// GPUI's 60 Hz full-window animation loop while keeping visible progress).
 pub fn spinner(size: Pixels, color: Option<Hsla>, cx: &App) -> AnyElement {
     use gpui_kit::assets::IconName;
     use gpui_kit::component::{Icon, Sizable as _, spinner::Spinner};
     if reduce_animations(cx) {
+        let angle = percentage(heartbeat_tick() as f32 * 0.25);
         let icon = Icon::new(IconName::LoaderCircle).size(size);
-        match color {
-            Some(c) => icon.text_color(c).into_any_element(),
-            None => icon.into_any_element(),
-        }
+        let icon = match color {
+            Some(c) => icon.text_color(c),
+            None => icon,
+        };
+        icon.transform(Transformation::rotate(angle)).into_any_element()
     } else {
         let s = Spinner::new().with_size(size);
         match color {

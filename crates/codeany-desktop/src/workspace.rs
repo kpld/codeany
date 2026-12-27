@@ -2741,7 +2741,8 @@ impl Workspace {
                             .size(ICON)
                             .text_color(theme.primary);
                         if crate::style::reduce_animations(cx) {
-                            icon.into_any_element()
+                            let angle = percentage(crate::style::heartbeat_tick() as f32 * 0.25);
+                            icon.transform(Transformation::rotate(angle)).into_any_element()
                         } else {
                             icon.with_animation(
                                 ("chat-tab-spin", ix),

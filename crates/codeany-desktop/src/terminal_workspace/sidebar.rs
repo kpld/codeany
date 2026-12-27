@@ -701,15 +701,20 @@ fn render_group_status_dot(status: Option<&'static str>, ix: usize, cx: &App) ->
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == Some("working") && !crate::style::reduce_animations(cx) {
-        dot.with_animation(
-            ("terminal-page-status-dot-pulse", ix),
-            Animation::new(Duration::from_millis(1200))
-                .repeat()
-                .with_easing(pulsating_between(0.35, 1.)),
-            |dot, delta| dot.opacity(delta),
-        )
-        .into_any_element()
+    if status == Some("working") {
+        if crate::style::reduce_animations(cx) {
+            let opacity = if crate::style::heartbeat_tick() % 2 == 0 { 1.0 } else { 0.45 };
+            dot.opacity(opacity).into_any_element()
+        } else {
+            dot.with_animation(
+                ("terminal-page-status-dot-pulse", ix),
+                Animation::new(Duration::from_millis(1200))
+                    .repeat()
+                    .with_easing(pulsating_between(0.35, 1.)),
+                |dot, delta| dot.opacity(delta),
+            )
+            .into_any_element()
+        }
     } else {
         dot.into_any_element()
     }
@@ -723,15 +728,20 @@ fn render_status_dot(status: Option<&'static str>, ix: usize, cx: &App) -> AnyEl
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == Some("working") && !crate::style::reduce_animations(cx) {
-        dot.with_animation(
-            ("terminal-status-dot-pulse", ix),
-            Animation::new(Duration::from_millis(1200))
-                .repeat()
-                .with_easing(pulsating_between(0.35, 1.)),
-            |dot, delta| dot.opacity(delta),
-        )
-        .into_any_element()
+    if status == Some("working") {
+        if crate::style::reduce_animations(cx) {
+            let opacity = if crate::style::heartbeat_tick() % 2 == 0 { 1.0 } else { 0.45 };
+            dot.opacity(opacity).into_any_element()
+        } else {
+            dot.with_animation(
+                ("terminal-status-dot-pulse", ix),
+                Animation::new(Duration::from_millis(1200))
+                    .repeat()
+                    .with_easing(pulsating_between(0.35, 1.)),
+                |dot, delta| dot.opacity(delta),
+            )
+            .into_any_element()
+        }
     } else {
         dot.into_any_element()
     }

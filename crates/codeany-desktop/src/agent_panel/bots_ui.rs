@@ -1481,7 +1481,9 @@ impl AgentPanel {
             .text_size(TEXT)
             .text_color(theme.muted_foreground)
             .child(if crate::style::reduce_animations(cx) {
-                div().child(step_label).into_any_element()
+                div()
+                    .child(format!("{step_label}{}", crate::style::heartbeat_dots()))
+                    .into_any_element()
             } else {
                 ShimmerText::new(step_label)
                     .id(SharedString::from(format!("typing-{}", bot.id)))
