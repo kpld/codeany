@@ -3,7 +3,6 @@ name: Fork Build (All Platforms)
 
 on:
   push:
-    branches: [build/all-platforms]
     tags: ["fork-*"]
   workflow_dispatch:
     inputs:
