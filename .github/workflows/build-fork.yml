@@ -47,10 +47,10 @@ jobs:
             goarch: amd64
             target: ""
             input: macos-x86_64
-          - runner: macos-15-intel
+          - runner: macos-15
             arch: arm64
             goarch: arm64
-            target: aarch64-apple-darwin
+            target: ""
             input: macos-arm64
     runs-on: ${{ matrix.runner }}
     steps:
