@@ -36,6 +36,7 @@ permissions:
 
 jobs:
   macos:
+    name: mac arm64 & mac cross compile x86_64
     timeout-minutes: 60
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-x86_64' || inputs.platform == 'macos-arm64'
     runs-on: macos-15
