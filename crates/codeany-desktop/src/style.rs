@@ -658,9 +658,30 @@ fn render_code_block_card(
         SharedString::from(node.as_markdown().to_string()),
         cx,
     );
-    let body = TextView::new(&block_state)
-        .style(TextViewStyle::default().code_block(body_style))
-        .code_block_actions(|_, _, _| div());
+    let build_source_body = |_: &mut App| {
+        TextView::new(&block_state)
+            .style(TextViewStyle::default().code_block(body_style.clone()))
+            .code_block_actions(|_, _, _| div())
+            .into_any_element()
+    };
+
+    let copy_button = if block.lang.eq_ignore_ascii_case("mermaid") {
+        match crate::mermaid_view::try_render_mermaid_card(
+            block_key,
+            block.code.as_ref(),
+            copy_button.into_any_element(),
+            build_source_body,
+            window,
+            cx,
+        ) {
+            Ok(mermaid_card) => return mermaid_card,
+            Err(copy_btn) => copy_btn,
+        }
+    } else {
+        copy_button.into_any_element()
+    };
+
+    let body = build_source_body(cx);
 
     let radius = theme.semantic_tokens().radius.md;
     div()

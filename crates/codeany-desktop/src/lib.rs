@@ -448,6 +448,7 @@ mod image_clipboard;
 mod keymap;
 #[cfg(target_os = "macos")]
 mod macos_install;
+mod mermaid_view;
 mod model_picker;
 mod panel_views;
 mod products;
