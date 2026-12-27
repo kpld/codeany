@@ -5476,7 +5476,9 @@ impl AgentPanel {
                             .text_size(TEXT)
                             .text_color(cx.theme().muted_foreground)
                             .child(if crate::style::reduce_animations(cx) {
-                                div().child(status).into_any_element()
+                                div()
+                                    .child(format!("{status}{}", crate::style::heartbeat_dots()))
+                                    .into_any_element()
                             } else {
                                 ShimmerText::new(status).id("working").into_any_element()
                             }),
@@ -11868,13 +11870,18 @@ fn render_status_dot(status: ThreadStatus, id: u64, cx: &App) -> AnyElement {
         .size(px(7.))
         .rounded_full()
         .bg(color);
-    if status == ThreadStatus::Working && !crate::style::reduce_animations(cx) {
-        dot.with_animation(
-            ("thread-status-pulse", id),
-            Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)),
-            |dot, delta| dot.opacity(delta),
-        )
-        .into_any_element()
+    if status == ThreadStatus::Working {
+        if crate::style::reduce_animations(cx) {
+            let opacity = if crate::style::heartbeat_tick() % 2 == 0 { 1.0 } else { 0.45 };
+            dot.opacity(opacity).into_any_element()
+        } else {
+            dot.with_animation(
+                ("thread-status-pulse", id),
+                Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(pulsating_between(0.35, 1.)),
+                |dot, delta| dot.opacity(delta),
+            )
+            .into_any_element()
+        }
     } else {
         dot.into_any_element()
     }

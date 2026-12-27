@@ -680,6 +680,7 @@ pub fn run_app() {
 
         device_cli::attach(cx, desktop_listener, background::show);
         tray::init(cx);
+        style::start_heartbeat(cx);
 
         cx.on_action(|_: &Quit, cx| background::quit(cx));
         cx.on_action(|_: &QuitCompletely, cx| background::quit_completely(cx));
