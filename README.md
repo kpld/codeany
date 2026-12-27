@@ -1,9 +1,28 @@
 # CodeAny
 
+**English** · [简体中文](README.zh-CN.md)
+
 A local-first desktop app for working with coding agents across projects and devices.
 Run Claude Code, Codex, Gemini, OpenCode, Kimi, Cursor, and other agents from one workspace.
 
-[Download CodeAny](https://codeany.ai/download) · [Website](https://codeany.ai)
+**[Download Latest Release (All 6 Platforms)](https://github.com/kpld/codeany/releases/latest)** · [All Releases](https://github.com/kpld/codeany/releases) · [Upstream Website](https://codeany.ai)
+
+> **Fork Notice (`kpld/codeany`)**: This fork maintains prebuilt unsigned releases for **macOS (x86_64 / arm64)**, **Windows (x64 / arm64)**, and **Linux (x86_64 / arm64)** along with performance, tray, and custom-provider enhancements.
+>
+> **macOS unsigned app note**: On first launch, right-click `CodeAny.app` → **Open**, or run:
+> ```bash
+> sudo xattr -dr com.apple.quarantine /Applications/CodeAny.app
+> ```
+
+## Key Fork Enhancements
+
+- **Reduce animations & low-frequency heartbeat (`fork-0.1.53` / `fork-0.1.54`)**: On a **macOS 12.7.6 Intel 4 GB** laptop, streaming CPU dropped from **`95.8%–98.6%` → `2.8%–3.8%` (~96% lower)** and `WindowServer` from **`21.2%–22.1%` → `1.8%`**. A single `1.67 Hz` on-demand heartbeat timer keeps subtle progress indicators alive while idle causes **zero redraws**.
+- **Pure-UI custom model providers**: Zero-manual-config UI setup (with Zhipu GLM / Xiaomi MiMo / DeepSeek presets) and automatic config isolation across **Codex, Claude Code, OpenCode, Pi, OMP, Hermes, and OpenClaw**.
+- **Model picker agent labels**: Displays each agent's name underneath its left-rail icon with full-name tooltip on hover to easily distinguish cloned agents.
+- **Cross-platform system tray**: `tray-icon 0.28` (`ksni` on Linux, no GTK required) with `QuitMode::Explicit`, right-click menu, and double-click restore.
+- **Windows polish**: Zero console flashes when probing agents (`kpld/agl`) or launching headless browser (upstream PR #10), plus `winget → npm` fallback for installing agents.
+- **macOS `⌘H` Hide CodeAny**: Standard app menu item and `cmd-h` shortcut calling `cx.hide()`.
+- **Rust `1.101.0` + `trim-paths = "object"`**: Release binaries automatically strip local build paths and usernames.
 
 ![CodeAny desktop workspace with project conversations and an agent chat](assets/screenshots/desktop-light.webp)
 
@@ -215,12 +234,13 @@ from `appcast.xml` (Apple Silicon) and `appcast-x86_64.xml` (Intel).
 
 ## Dependencies
 
-[agl](https://github.com/thinkany-ai/agl) (agent sessions) and
-[nex](https://github.com/thinkany-ai/nex) (device relay) come from GitHub at the commits
-pinned in `Cargo.toml`. To work on them side by side, check them out next to this repo and
-copy `.cargo/config.local.example.toml` to `.cargo/config.toml`. That rewrites `Cargo.lock`
-to the local paths: remove the file and run `cargo check` before committing, after bumping the
-`rev`s to your pushed changes (`scripts/bundle.sh` builds with `--locked`).
+[agl](https://github.com/kpld/agl) (agent sessions),
+[nex](https://github.com/kpld/nex) (device relay),
+[agc](https://github.com/kpld/agc) (multi-agent group chats), and
+[imc](https://github.com/kpld/imc) (WeChat / Telegram sidecar) all point to `kpld/*` forks
+at the commits pinned in `Cargo.toml` and `.github/workflows/build-fork.yml`. To work on them
+side by side, check them out next to this repo and copy `.cargo/config.local.example.toml` to
+`.cargo/config.toml` (gitignored, does not affect GitHub Actions).
 
 ## License
 
