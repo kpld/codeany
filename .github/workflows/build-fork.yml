@@ -95,16 +95,56 @@ jobs:
             (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc-x86_64" ./cmd/imc)
             file "$RUNNER_TEMP/imc-x86_64"
           fi
+      - name: Import optional macOS signing certificate
+        id: signing
+        if: steps.filter.outputs.any == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_CERT_P12}" ]]; then
+            echo "No MACOS_CERT_P12 secret configured; falling back to ad-hoc signing."
+            echo "identity=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CERT_PATH="$RUNNER_TEMP/codeany-signing.p12"
+          KEYCHAIN="$RUNNER_TEMP/codeany-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$CERT_PATH"
+          IDENTITY="${MACOS_SIGN_IDENTITY}"
+          if [[ -z "$IDENTITY" ]]; then
+            IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | awk -F'"' '/"/{print $2; exit}')
+          fi
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::warning::No valid codesigning identity found in MACOS_CERT_P12; falling back to ad-hoc signing."
+          else
+            echo "Using stable signing identity: $IDENTITY"
+          fi
+          echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
       - name: Build and bundle CodeAny.app (arm64 native)
         if: steps.filter.outputs.arm64 == 'true'
         env:
           CODEANY_IMC_BIN: ${{ runner.temp }}/imc-arm64
           CODEANY_TARGET: ""
+          SIGN_ID: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
           VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
           ./scripts/bundle.sh release target/CodeAny.app
-          /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          if [[ -n "$SIGN_ID" ]]; then
+            /usr/bin/codesign --force --deep --sign "$SIGN_ID" target/CodeAny.app
+          else
+            /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          fi
           mkdir -p target/packages
           ls -lh target/CodeAny.app/Contents/MacOS/
           RW_DMG="$RUNNER_TEMP/codeany-rw-arm64.dmg"
@@ -125,11 +165,16 @@ jobs:
         env:
           CODEANY_IMC_BIN: ${{ runner.temp }}/imc-x86_64
           CODEANY_TARGET: x86_64-apple-darwin
+          SIGN_ID: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
           VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
           ./scripts/bundle.sh release target/CodeAny.app
-          /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          if [[ -n "$SIGN_ID" ]]; then
+            /usr/bin/codesign --force --deep --sign "$SIGN_ID" target/CodeAny.app
+          else
+            /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          fi
           mkdir -p target/packages
           ls -lh target/CodeAny.app/Contents/MacOS/
           RW_DMG="$RUNNER_TEMP/codeany-rw-x86_64.dmg"
@@ -157,6 +202,13 @@ jobs:
           name: codeany-macos-x86_64
           path: target/packages/*_x86_64.dmg
           if-no-files-found: error
+      - name: Cleanup temporary macOS signing keychain
+        if: always() && steps.filter.outputs.any == 'true'
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/codeany-signing.keychain-db"
+          if [[ -f "$KEYCHAIN" ]]; then
+            security delete-keychain "$KEYCHAIN" || true
+          fi
 
   windows:
     timeout-minutes: 45
