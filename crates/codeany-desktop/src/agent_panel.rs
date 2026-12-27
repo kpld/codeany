@@ -923,7 +923,7 @@ impl AgentPanel {
         self.composer.read(cx).focus_handle(cx)
     }
 
-    fn focus_composer(&self, window: &mut Window, cx: &mut App) {
+    pub(crate) fn focus_composer(&self, window: &mut Window, cx: &mut App) {
         self.composer_focus_handle(cx).focus(window, cx);
     }
 
@@ -1643,6 +1643,10 @@ impl AgentPanel {
             }
             None => self.attach_files([path], cx),
         }
+    }
+
+    pub(crate) fn attach_screenshot(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.attach_files([path], cx);
     }
 
     fn remove_attachment(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -8463,6 +8467,79 @@ impl AgentPanel {
                                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                     this.set_composer_menu_open("composer-add", *open, cx);
                                 }))
+                        })
+                        .child({
+                            let panel_direct = cx.entity().downgrade();
+                            let panel_menu = cx.entity().downgrade();
+                            div()
+                                .flex()
+                                .items_center()
+                                .rounded_md()
+                                .child(
+                                    crate::style::chrome_button("composer-screenshot")
+                                        .w(px(24.))
+                                        .h(px(24.))
+                                        .px_0()
+                                        .text_color(theme.muted_foreground)
+                                        .child(crate::icons::scissors().size(ICON))
+                                        .on_click(move |_, window, cx| {
+                                            crate::screenshot::capture_and_attach(
+                                                panel_direct.clone(),
+                                                false,
+                                                window,
+                                                cx,
+                                            );
+                                        })
+                                        .app_tooltip(t("Screenshot")),
+                                )
+                                .child(
+                                    crate::style::chrome_button("composer-screenshot-menu")
+                                        .w(px(14.))
+                                        .h(px(24.))
+                                        .px_0()
+                                        .ml(px(-2.))
+                                        .text_color(theme.muted_foreground)
+                                        .app_icon(IconName::ChevronDown)
+                                        .dropdown_menu(move |menu, _, _| {
+                                            let p1 = panel_menu.clone();
+                                            let p2 = panel_menu.clone();
+                                            menu.item(
+                                                crate::style::menu_item_with_icon(
+                                                    t("Screenshot"),
+                                                    IconName::Image,
+                                                )
+                                                .on_click(move |_, window, cx| {
+                                                    crate::screenshot::capture_and_attach(
+                                                        p1.clone(),
+                                                        false,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                            .item(
+                                                crate::style::menu_item_with_icon(
+                                                    t("Hide window & screenshot"),
+                                                    IconName::EyeOff,
+                                                )
+                                                .on_click(move |_, window, cx| {
+                                                    crate::screenshot::capture_and_attach(
+                                                        p2.clone(),
+                                                        true,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                        })
+                                        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                            this.set_composer_menu_open(
+                                                "composer-screenshot-menu",
+                                                *open,
+                                                cx,
+                                            );
+                                        })),
+                                )
                         })
                         .when(show_agent_controls, |this| this.child(access_picker))
                         .child(div().flex_1())

@@ -452,6 +452,7 @@ mod mermaid_view;
 mod model_picker;
 mod panel_views;
 mod products;
+mod screenshot;
 mod project_avatar;
 mod project_dialog;
 mod project_filter;

@@ -26,3 +26,7 @@ pub fn bot() -> Icon {
 pub fn terminal() -> Icon {
     Icon::default().data(include_bytes!("../../../assets/icons/terminal.svg"))
 }
+
+pub fn scissors() -> Icon {
+    Icon::default().data(include_bytes!("../../../assets/icons/scissors.svg"))
+}
