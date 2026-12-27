@@ -38,53 +38,47 @@ jobs:
   macos:
     timeout-minutes: 60
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-x86_64' || inputs.platform == 'macos-arm64'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: x86_64
-            goarch: amd64
-            target: x86_64-apple-darwin
-            input: macos-x86_64
-          - runner: macos-15
-            arch: arm64
-            goarch: arm64
-            target: ""
-            input: macos-arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Check platform filter
         id: filter
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.platform }}" != "all" && "${{ inputs.platform }}" != "${{ matrix.input }}" ]]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.event_name }}" == "push" && -n "$PUSH_ONLY_PLATFORM" && "$PUSH_ONLY_PLATFORM" != "${{ matrix.input }}" ]]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
+          build_arm64=false
+          build_x86_64=false
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            [[ "${{ inputs.platform }}" == "all" || "${{ inputs.platform }}" == "macos-arm64" ]] && build_arm64=true
+            [[ "${{ inputs.platform }}" == "all" || "${{ inputs.platform }}" == "macos-x86_64" ]] && build_x86_64=true
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            [[ -z "$PUSH_ONLY_PLATFORM" || "$PUSH_ONLY_PLATFORM" == "macos-arm64" ]] && build_arm64=true
+            [[ -z "$PUSH_ONLY_PLATFORM" || "$PUSH_ONLY_PLATFORM" == "macos-x86_64" ]] && build_x86_64=true
+          fi
+          echo "arm64=$build_arm64" >> "$GITHUB_OUTPUT"
+          echo "x86_64=$build_x86_64" >> "$GITHUB_OUTPUT"
+          if [[ "$build_arm64" == "true" || "$build_x86_64" == "true" ]]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
           else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "any=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Rust toolchain (rust-toolchain.toml)
-        if: steps.filter.outputs.run == 'true'
+        if: steps.filter.outputs.any == 'true'
         run: |
           rustup show
-          if [[ -n "${{ matrix.target }}" ]]; then
-            rustup target add "${{ matrix.target }}"
+          if [[ "${{ steps.filter.outputs.x86_64 }}" == "true" ]]; then
+            rustup target add x86_64-apple-darwin
           fi
       - uses: Swatinem/rust-cache@v2
-        if: steps.filter.outputs.run == 'true'
+        if: steps.filter.outputs.any == 'true'
       - uses: actions/setup-go@v5
-        if: steps.filter.outputs.run == 'true'
+        if: steps.filter.outputs.any == 'true'
         with:
           go-version: "1.25.0"
           cache: false
       - name: Build imc sidecar
-        if: steps.filter.outputs.run == 'true'
+        if: steps.filter.outputs.any == 'true'
         env:
           IMC_REPO: https://github.com/kpld/imc.git
           IMC_REV: 33db792ff45dc1401c2a7d77c99be796a59802ce
-          GOARCH: ${{ matrix.goarch }}
         run: |
           set -euo pipefail
           imc_dir="$RUNNER_TEMP/imc-src"
@@ -92,17 +86,19 @@ jobs:
           git clone --depth 1 "$IMC_REPO" "$imc_dir"
           git -C "$imc_dir" fetch --depth 1 origin "$IMC_REV"
           git -C "$imc_dir" checkout --detach "$IMC_REV"
-          (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH="$GOARCH" go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc" ./cmd/imc)
-          if [[ -z "${{ matrix.target }}" ]]; then
-            "$RUNNER_TEMP/imc" version
-          else
-            file "$RUNNER_TEMP/imc"
+          if [[ "${{ steps.filter.outputs.arm64 }}" == "true" ]]; then
+            (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc-arm64" ./cmd/imc)
+            "$RUNNER_TEMP/imc-arm64" version
           fi
-      - name: Build and bundle CodeAny.app (ad-hoc signed)
-        if: steps.filter.outputs.run == 'true'
+          if [[ "${{ steps.filter.outputs.x86_64 }}" == "true" ]]; then
+            (cd "$imc_dir" && CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=0.1.0" -o "$RUNNER_TEMP/imc-x86_64" ./cmd/imc)
+            file "$RUNNER_TEMP/imc-x86_64"
+          fi
+      - name: Build and bundle CodeAny.app (arm64 native)
+        if: steps.filter.outputs.arm64 == 'true'
         env:
-          CODEANY_IMC_BIN: ${{ runner.temp }}/imc
-          CODEANY_TARGET: ${{ matrix.target }}
+          CODEANY_IMC_BIN: ${{ runner.temp }}/imc-arm64
+          CODEANY_TARGET: ""
         run: |
           set -euo pipefail
           VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
@@ -110,10 +106,8 @@ jobs:
           /usr/bin/codesign --force --deep --sign - target/CodeAny.app
           mkdir -p target/packages
           ls -lh target/CodeAny.app/Contents/MacOS/
-          # Explicit HFS+ writable image avoids hdiutil auto-sizing failures
-          # ("No space left on device") even when the runner has 100+ GB free.
-          RW_DMG="$RUNNER_TEMP/codeany-rw.dmg"
-          MNT="$RUNNER_TEMP/codeany-mnt"
+          RW_DMG="$RUNNER_TEMP/codeany-rw-arm64.dmg"
+          MNT="$RUNNER_TEMP/codeany-mnt-arm64"
           rm -f "$RW_DMG"
           mkdir -p "$MNT"
           /usr/bin/hdiutil create -quiet -size 500m -fs HFS+ -volname "CodeAny" -ov "$RW_DMG"
@@ -123,13 +117,44 @@ jobs:
           ln -s /Applications "$MNT/Applications"
           sync
           /usr/bin/hdiutil detach -quiet "$MNT"
-          /usr/bin/hdiutil convert -quiet "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "target/packages/CodeAny_${VERSION}_${{ matrix.arch }}.dmg"
+          /usr/bin/hdiutil convert -quiet "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "target/packages/CodeAny_${VERSION}_arm64.dmg"
+          ls -lh target/packages/
+      - name: Build and bundle CodeAny.app (x86_64 cross-compile)
+        if: steps.filter.outputs.x86_64 == 'true'
+        env:
+          CODEANY_IMC_BIN: ${{ runner.temp }}/imc-x86_64
+          CODEANY_TARGET: x86_64-apple-darwin
+        run: |
+          set -euo pipefail
+          VERSION=$(cargo pkgid --locked | sed 's/.*[#@]//')
+          ./scripts/bundle.sh release target/CodeAny.app
+          /usr/bin/codesign --force --deep --sign - target/CodeAny.app
+          mkdir -p target/packages
+          ls -lh target/CodeAny.app/Contents/MacOS/
+          RW_DMG="$RUNNER_TEMP/codeany-rw-x86_64.dmg"
+          MNT="$RUNNER_TEMP/codeany-mnt-x86_64"
+          rm -f "$RW_DMG"
+          mkdir -p "$MNT"
+          /usr/bin/hdiutil create -quiet -size 500m -fs HFS+ -volname "CodeAny" -ov "$RW_DMG"
+          /usr/bin/hdiutil attach -quiet -nobrowse -readwrite -mountpoint "$MNT" "$RW_DMG"
+          trap '/usr/bin/hdiutil detach -quiet "$MNT" || /usr/bin/hdiutil detach -quiet -force "$MNT" || true; rm -f "$RW_DMG"' EXIT
+          /usr/bin/ditto target/CodeAny.app "$MNT/CodeAny.app"
+          ln -s /Applications "$MNT/Applications"
+          sync
+          /usr/bin/hdiutil detach -quiet "$MNT"
+          /usr/bin/hdiutil convert -quiet "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "target/packages/CodeAny_${VERSION}_x86_64.dmg"
           ls -lh target/packages/
       - uses: actions/upload-artifact@v4
-        if: steps.filter.outputs.run == 'true'
+        if: steps.filter.outputs.arm64 == 'true'
         with:
-          name: codeany-macos-${{ matrix.arch }}
-          path: target/packages/*.dmg
+          name: codeany-macos-arm64
+          path: target/packages/*_arm64.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.filter.outputs.x86_64 == 'true'
+        with:
+          name: codeany-macos-x86_64
+          path: target/packages/*_x86_64.dmg
           if-no-files-found: error
 
   windows:
