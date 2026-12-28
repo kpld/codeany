@@ -118,11 +118,11 @@ static HEARTBEAT_TICK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8
 static HEARTBEAT_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HEARTBEAT_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
+const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
 
-/// Starts the single low-frequency (~1.67 Hz) on-demand heartbeat timer used
+/// Starts the single low-frequency (1 Hz) on-demand heartbeat timer used
 /// when `reduce_animations` is enabled. Performs zero window refreshes while
-/// no active indicator requests a tick.
+/// no active indicator requests a tick or while no window is active/focused.
 pub fn start_heartbeat(cx: &mut App) {
     if HEARTBEAT_STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -136,9 +136,16 @@ pub fn start_heartbeat(cx: &mut App) {
             if !reduce_animations(cx) {
                 return;
             }
+            // Pause heartbeat redraws while unfocused / minimized / occluded.
+            let Some(active) = cx.active_window() else {
+                return;
+            };
             let next = HEARTBEAT_TICK.load(std::sync::atomic::Ordering::Relaxed).wrapping_add(1) % 4;
             HEARTBEAT_TICK.store(next, std::sync::atomic::Ordering::Relaxed);
-            cx.refresh_windows();
+            // Refresh only the active window instead of every window.
+            let _ = active.update(cx, |_, window, _| {
+                window.refresh();
+            });
         });
     })
     .detach();

@@ -2260,7 +2260,10 @@ impl Store {
                 sidebar_layout: db.setting("sidebar_layout").unwrap_or_default(),
                 sidebar_usage: db.setting("sidebar_usage").unwrap_or(true),
                 theme: db.setting("theme").flatten(),
-                typography: db.setting("typography").unwrap_or_default(),
+                typography: db
+                    .setting::<serde_json::Value>("typography")
+                    .map(|v| Typography::migrate_from_raw(&v))
+                    .unwrap_or_default(),
                 threads: db.load_threads(),
                 machine: db.setting("machine").flatten(),
                 tabs: db.setting("tabs").unwrap_or_default(),
@@ -2607,6 +2610,19 @@ impl Default for Typography {
 
 impl Typography {
     pub const SIZES: std::ops::RangeInclusive<u8> = 11..=20;
+
+    /// Infers `reduce_animations = true` for legacy saved Power Saver configs
+    /// where the field did not yet exist in JSON.
+    pub fn migrate_from_raw(raw: &serde_json::Value) -> Self {
+        let mut typo: Self = serde_json::from_value(raw.clone()).unwrap_or_default();
+        if raw.get("reduce_animations").is_none()
+            && typo.stream_throttle_ms == 100
+            && typo.thumbnail_max_px == 480
+        {
+            typo.reduce_animations = true;
+        }
+        typo
+    }
 }
 
 /// Whether what runs on `machine` is kept in this device's database: its
