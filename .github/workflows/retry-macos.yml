@@ -1,0 +1,75 @@
+name: Retry macOS Runner Timeout
+
+on:
+  workflow_run:
+    workflows: ["Fork Build (All Platforms)"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry-if-queued-timeout:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Re-run failed macOS job if runner acquisition timed out
+        run: |
+          set -euo pipefail
+
+          # Determine retry limit based on local time (Asia/Shanghai):
+          # - Daytime (10:00-21:59): max 8 attempts (~2 hours)
+          # - Nighttime (22:00-09:59): max 16 attempts (~4 hours)
+          HOUR=$(TZ=Asia/Shanghai date +%-H)
+          if (( HOUR >= 22 || HOUR < 10 )); then
+            MAX_ATTEMPTS=16
+            WINDOW="night (22:00-10:00 CST)"
+          else
+            MAX_ATTEMPTS=8
+            WINDOW="day (10:00-22:00 CST)"
+          fi
+          echo "Run $RUN_ID attempt $RUN_ATTEMPT; window=$WINDOW; max_attempts=$MAX_ATTEMPTS"
+
+          if (( RUN_ATTEMPT >= MAX_ATTEMPTS )); then
+            echo "Reached max attempts ($MAX_ATTEMPTS). Stopping automatic retries."
+            exit 0
+          fi
+
+          # Inspect failed jobs in this run (latest attempt only).
+          FAILED_JSON=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest" \
+            --jq '[.jobs[] | select(.conclusion == "failure") | {id, name}]')
+          echo "Failed jobs: $FAILED_JSON"
+
+          FAILED_COUNT=$(echo "$FAILED_JSON" | jq 'length')
+          if (( FAILED_COUNT != 1 )); then
+            echo "Expected exactly 1 failed job (macOS queue timeout), got $FAILED_COUNT. Skipping retry."
+            exit 0
+          fi
+
+          JOB_NAME=$(echo "$FAILED_JSON" | jq -r '.[0].name')
+          JOB_ID=$(echo "$FAILED_JSON" | jq -r '.[0].id')
+          if [[ "$JOB_NAME" != "mac arm64 & mac cross compile x86_64" ]]; then
+            echo "Failed job '$JOB_NAME' is not the macOS job. Skipping retry."
+            exit 0
+          fi
+
+          # Only retry when GitHub failed to acquire a hosted runner (not real build errors).
+          ANNOTATIONS=$(gh api "repos/$REPO/check-runs/$JOB_ID/annotations" \
+            --jq '[.[].message] | join("\n")')
+          echo "Annotations:"
+          echo "$ANNOTATIONS"
+
+          if echo "$ANNOTATIONS" | grep -qi "not acquired by Runner"; then
+            echo "Detected hosted macOS runner acquisition timeout. Triggering rerun-failed-jobs..."
+            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+            echo "Rerun requested successfully."
+          else
+            echo "Failure is not a runner acquisition timeout. Skipping retry."
+          fi
