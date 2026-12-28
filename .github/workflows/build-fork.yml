@@ -41,7 +41,7 @@ jobs:
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos-x86_64' || inputs.platform == 'macos-arm64'
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check platform filter
         id: filter
         run: |
@@ -70,7 +70,7 @@ jobs:
           fi
       - uses: Swatinem/rust-cache@v2
         if: steps.filter.outputs.any == 'true'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.filter.outputs.any == 'true'
         with:
           go-version: "1.25.0"
@@ -190,13 +190,13 @@ jobs:
           /usr/bin/hdiutil detach -quiet "$MNT"
           /usr/bin/hdiutil convert -quiet "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "target/packages/CodeAny_${VERSION}_x86_64.dmg"
           ls -lh target/packages/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.filter.outputs.arm64 == 'true'
         with:
           name: codeany-macos-arm64
           path: target/packages/*_arm64.dmg
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.filter.outputs.x86_64 == 'true'
         with:
           name: codeany-macos-x86_64
@@ -231,7 +231,7 @@ jobs:
             rustflags_var: CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check platform filter
         id: filter
         shell: pwsh
@@ -248,7 +248,7 @@ jobs:
         run: rustup show
       - uses: Swatinem/rust-cache@v2
         if: steps.filter.outputs.run == 'true'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.filter.outputs.run == 'true'
         with:
           go-version: "1.25.0"
@@ -312,7 +312,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path target/release/codeany.exe,target/release/imc.exe -DestinationPath "target/packages/CodeAny_${version}_windows_${{ matrix.arch }}.zip"
           Get-ChildItem target/packages/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.filter.outputs.run == 'true'
         with:
           name: codeany-windows-${{ matrix.arch }}
@@ -338,7 +338,7 @@ jobs:
             input: linux-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check platform filter
         id: filter
         run: |
@@ -364,7 +364,7 @@ jobs:
         run: rustup show
       - uses: Swatinem/rust-cache@v2
         if: steps.filter.outputs.run == 'true'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.filter.outputs.run == 'true'
         with:
           go-version: "1.25.0"
@@ -404,7 +404,7 @@ jobs:
           tar -czf "$STAGE.tar.gz" -C target/packages "$(basename "$STAGE")"
           rm -rf "$STAGE"
           ls -lh target/packages/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.filter.outputs.run == 'true'
         with:
           name: codeany-linux-${{ matrix.arch }}
@@ -423,9 +423,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
