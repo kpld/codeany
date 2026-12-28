@@ -83,7 +83,8 @@ END
         return;
     }
 
-    let status = Command::new("rc.exe")
+    let rc_exe = find_rc_exe();
+    let status = Command::new(&rc_exe)
         .arg("/nologo")
         .arg("/fo")
         .arg(&res_path)
@@ -97,10 +98,63 @@ END
             println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
         }
         Ok(s) => {
-            println!("cargo:warning=rc.exe exited with {s}; skipping VERSIONINFO resource");
+            println!(
+                "cargo:warning={} exited with {s}; skipping VERSIONINFO resource",
+                rc_exe.display()
+            );
         }
         Err(err) => {
-            println!("cargo:warning=rc.exe not found ({err}); skipping VERSIONINFO resource");
+            println!(
+                "cargo:warning={} not found ({err}); skipping VERSIONINFO resource",
+                rc_exe.display()
+            );
         }
     }
+}
+
+/// Locate `rc.exe` on `PATH`, falling back to the newest installed Windows 10/11 SDK
+/// directory (GitHub Actions `windows-*` runners do not put SDK bins on default `PATH`).
+#[cfg(windows)]
+fn find_rc_exe() -> PathBuf {
+    use std::process::Command;
+
+    if Command::new("rc.exe")
+        .arg("/?")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok()
+    {
+        return PathBuf::from("rc.exe");
+    }
+
+    let arch_dir = if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+
+    for root in [
+        r"C:\Program Files (x86)\Windows Kits\10\bin",
+        r"C:\Program Files\Windows Kits\10\bin",
+    ] {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut versions: Vec<_> = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("10."))
+            .map(|e| e.path())
+            .collect();
+        versions.sort();
+        versions.reverse();
+        for dir in versions {
+            let candidate = dir.join(arch_dir).join("rc.exe");
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+
+    PathBuf::from("rc.exe")
 }
